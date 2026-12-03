@@ -22,7 +22,7 @@ enum ShelfAction {
             if i.isImage, let data = try? Data(contentsOf: i.url), let r = ImageShrink.shrink(data) {
                 let out = store.uniqueURL(base(i) + "-small." + (r.utType == .jpeg ? "jpg" : "png"))
                 try? r.data.write(to: out); saved += before - r.after; done += 1
-            } else if i.isPDF, let doc = PDFDocument(url: i.url) {
+            } else if i.isPDF, let doc = PDFDocument(url: i.url), !doc.isEncrypted {   // never drop encryption
                 let out = store.uniqueURL(base(i) + "-small.pdf")
                 doc.write(to: out, withOptions: [.saveImagesAsJPEGOption: true, .optimizeImagesForScreenOption: true])
                 if let after = fileSize(out), after < Int(Double(before) * 0.9) { saved += before - after; done += 1 }
@@ -119,12 +119,27 @@ enum ShelfAction {
                 let type = UTType(filenameExtension: i.ext) ?? .png
                 let out = store.uniqueURL(base(i) + "-clean." + i.ext)
                 if write(img, to: out, type: type, props: orientationOnly(i.url).merging([kCGImageDestinationLossyCompressionQuality: 0.92]) { a, _ in a }) { n += 1 }
-            } else if i.isPDF, let doc = PDFDocument(url: i.url) {
-                doc.documentAttributes = [:]
-                doc.write(to: store.uniqueURL(base(i) + "-clean.pdf")); n += 1
+            } else if i.isPDF, let src = CGPDFDocument(i.url as CFURL), !src.isEncrypted,
+                      cleanPDF(src, to: store.uniqueURL(base(i) + "-clean.pdf")) {
+                n += 1
             }
         }
         return n == 0 ? "Nothing to clean (images and PDFs only)" : "Removed metadata from \(n) item\(n == 1 ? "" : "s")"
+    }
+
+    /// Redraws every page into a fresh PDF with no info dictionary and no XMP metadata.
+    /// Page content (vector text, images) is kept; annotations and links are not carried over.
+    static func cleanPDF(_ src: CGPDFDocument, to url: URL) -> Bool {
+        guard src.numberOfPages > 0, let ctx = CGContext(url as CFURL, mediaBox: nil, [kCGPDFContextCreator: ""] as CFDictionary) else { return false }
+        for i in 1...src.numberOfPages {
+            guard let page = src.page(at: i) else { continue }
+            var box = page.getBoxRect(.mediaBox)
+            ctx.beginPage(mediaBox: &box)
+            ctx.drawPDFPage(page)
+            ctx.endPage()
+        }
+        ctx.closePDF()
+        return true
     }
 
     // MARK: Pack
@@ -157,10 +172,11 @@ enum ShelfAction {
         let d = DateFormatter(); d.dateFormat = "yyyy-MM-dd"
         var n = 0
         for (k, i) in items.enumerated() {
-            let name = pattern.replacingOccurrences(of: "{name}", with: base(i))
+            var name = pattern.replacingOccurrences(of: "{name}", with: base(i))
                 .replacingOccurrences(of: "{n}", with: String(format: "%02d", k + 1))
                 .replacingOccurrences(of: "{date}", with: d.string(from: Date()))
-                .replacingOccurrences(of: "/", with: "-")
+                .replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+            while name.hasPrefix(".") { name.removeFirst() }   // a hidden name would vanish from the shelf
             guard !name.isEmpty else { continue }
             let dst = store.uniqueURL(i.ext.isEmpty ? name : "\(name).\(i.ext)")
             if (try? FileManager.default.moveItem(at: i.url, to: dst)) != nil { n += 1 }
@@ -330,45 +346,46 @@ struct ShelfActionBar: View {
         HStack(spacing: 6) {
             DragAllHandle(store: store).frame(width: 30, height: 26).help("Drag the selection (or everything) out")
             Rectangle().fill(Ink.rule).frame(width: 1, height: 20)
-            button("Shrink") { await ShelfAction.shrink(store.targets, in: store) }
+            button("Shrink") { items in await ShelfAction.shrink(items, in: store) }
                 .disabled(!(imgs || pdfs || t.contains(where: \.isVideo)))
             menu("Convert") {
                 ForEach(ShelfAction.Format.allCases, id: \.self) { f in
-                    Button("To \(f.rawValue)") { go { ShelfAction.convert(store.targets, to: f, in: store) } }
+                    Button("To \(f.rawValue)") { go { ShelfAction.convert($0, to: f, in: store) } }
                 }
                 Divider()
-                Button("Half Size (@1x)") { go { ShelfAction.resize(store.targets, half: true, in: store) } }
-                Button("1280 px Wide") { go { ShelfAction.resize(store.targets, half: false, width: 1280, in: store) } }
+                Button("Half Size (@1x)") { go { ShelfAction.resize($0, half: true, in: store) } }
+                Button("1280 px Wide") { go { ShelfAction.resize($0, half: false, width: 1280, in: store) } }
                 Divider()
-                Button("Images to One PDF") { go { ShelfAction.imagesToPDF(store.targets, in: store) } }
-                Button("PDF Pages to Images") { go { ShelfAction.pdfToImages(store.targets, in: store) } }
+                Button("Images to One PDF") { go { ShelfAction.imagesToPDF($0, in: store) } }
+                Button("PDF Pages to Images") { go { ShelfAction.pdfToImages($0, in: store) } }
             }
-            button("Clean") { ShelfAction.clean(store.targets, in: store) }.disabled(!(imgs || pdfs))
+            button("Clean") { items in ShelfAction.clean(items, in: store) }.disabled(!(imgs || pdfs))
                 .help("Remove location, camera and other metadata")
             menu("Zip") {
-                Button("Zip") { go { ShelfAction.zip(store.targets, in: store) } }
-                Button("Unzip") { go { ShelfAction.unzip(store.targets, in: store) } }
+                Button("Zip") { go { ShelfAction.zip($0, in: store) } }
+                Button("Unzip") { go { ShelfAction.unzip($0, in: store) } }
                 Button("Rename…") { renamePrompt() }
             }
             menu("Read") {
-                Button("Copy Text") { go { ShelfAction.readText(store.targets, in: store) } }
-                Button("Scan QR Code") { go { ShelfAction.readQR(store.targets) } }
-                Button("Copy SHA-256") { go { ShelfAction.checksums(store.targets) } }
-                Button("Info") { go { ShelfAction.info(store.targets) } }
+                Button("Copy Text") { go { ShelfAction.readText($0, in: store) } }
+                Button("Scan QR Code") { go { ShelfAction.readQR($0) } }
+                Button("Copy SHA-256") { go { ShelfAction.checksums($0) } }
+                Button("Info") { go { ShelfAction.info($0) } }
                 Divider()
                 ForEach(ShelfAction.CopyKind.allCases, id: \.self) { k in
-                    Button("Copy as \(k.rawValue)") { go { ShelfAction.copyAs(store.targets, k) } }
+                    Button("Copy as \(k.rawValue)") { go { ShelfAction.copyAs($0, k) } }
                 }
             }
             Spacer(minLength: 0)
             menu("Send", primary: true) {
-                Button("AirDrop") { go { ShelfAction.airDrop(store.targets) } }
+                // Sharing services are AppKit UI: run them on the main thread.
+                Button("AirDrop") { HUD.show(ShelfAction.airDrop(store.targets), symbol: "tray.full") }
                 ForEach(ShelfAction.shareServices(for: store.targets).filter { $0.title != "AirDrop" }, id: \.title) { s in
                     Button(s.title) { s.perform(withItems: store.targets.map(\.url)) }
                 }
                 Divider()
                 ForEach(ShelfAction.recentFolders, id: \.self) { f in
-                    Button("Copy to \(f.lastPathComponent)") { go { ShelfAction.send(store.targets, to: f) } }
+                    Button("Copy to \(f.lastPathComponent)") { go { ShelfAction.send($0, to: f) } }
                 }
                 Button("Copy to Folder…") { chooseFolder() }
             }
@@ -387,7 +404,7 @@ struct ShelfActionBar: View {
         }
     }
 
-    private func button(_ title: String, _ action: @escaping () async -> String) -> some View {
+    private func button(_ title: String, _ action: @escaping ([ShelfItem]) async -> String) -> some View {
         Button(title) { run(title, action) }
             .buttonStyle(.bordered).controlSize(.small).fixedSize()
     }
@@ -397,12 +414,15 @@ struct ShelfActionBar: View {
             .tint(primary ? Ink.ink : nil)
     }
 
-    private func go(_ action: @escaping () -> String) { run("Working", { action() }) }
+    private func go(_ action: @escaping ([ShelfItem]) -> String) { run("Working", { action($0) }) }
 
-    private func run(_ title: String, _ action: @escaping () async -> String) {
+    /// Snapshots the items on the main thread, then works in the background.
+    private func run(_ title: String, _ action: @escaping ([ShelfItem]) async -> String) {
+        let items = store.targets
+        guard !items.isEmpty else { return }
         store.busy = title == "Working" ? "Working…" : "\(title)…"
         Task.detached(priority: .userInitiated) {
-            let msg = await action()
+            let msg = await action(items)
             await MainActor.run {
                 store.busy = nil
                 store.reload()
@@ -422,7 +442,7 @@ struct ShelfActionBar: View {
         NSApp.activate()
         guard a.runModal() == .alertFirstButtonReturn else { return }
         let pattern = f.stringValue
-        go { ShelfAction.rename(store.targets, pattern: pattern, in: store) }
+        go { ShelfAction.rename($0, pattern: pattern, in: store) }
     }
 
     private func chooseFolder() {
@@ -430,7 +450,7 @@ struct ShelfActionBar: View {
         p.canChooseDirectories = true; p.canChooseFiles = false; p.prompt = "Copy Here"
         NSApp.activate()
         guard p.runModal() == .OK, let u = p.url else { return }
-        go { ShelfAction.send(store.targets, to: u) }
+        go { ShelfAction.send($0, to: u) }
     }
 }
 

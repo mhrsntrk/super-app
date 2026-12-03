@@ -56,26 +56,63 @@ final class ShelfStore: ObservableObject {
     private var source: DispatchSourceFileSystemObject?
     private var timer: Timer?
 
+    private var watchedDir: URL?
+    private let addQueue = DispatchQueue(label: "superapp.shelf.add", qos: .userInitiated)   // drops one at a time
+    private let scanQueue = DispatchQueue(label: "superapp.shelf.scan", qos: .utility)
+
     init() { relocate() }
 
+    /// A shelf on a private folder, for tests.
+    init(testDir: URL) { overrideDir = testDir; relocate() }
+
+    /// Moves the watcher when the iCloud/local setting changed (e.g. synced from the other Mac).
+    func relocateIfNeeded() { if watchedDir != dir { relocate() } }
+
+    /// (Re)watches the shelf folder. The folder may be in iCloud Drive, where even `open()` can
+    /// block (downloads, or a privacy prompt), so all file work happens on the scan queue.
     func relocate() {
         source?.cancel(); source = nil
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let fd = open(dir.path, O_EVTONLY)
-        if fd >= 0 {
-            let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .main)
-            s.setEventHandler { [weak self] in self?.reload() }
-            s.setCancelHandler { close(fd) }
-            s.resume()
-            source = s
+        let d = dir
+        watchedDir = d
+        scanQueue.async { [weak self] in
+            try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+            let fd = open(d.path, O_EVTONLY)
+            DispatchQueue.main.async {
+                guard let self, self.watchedDir == d else { if fd >= 0 { close(fd) }; return }
+                if fd >= 0 {
+                    let s = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .main)
+                    s.setEventHandler { [weak self] in self?.reload() }
+                    s.setCancelHandler { close(fd) }
+                    s.resume()
+                    self.source = s
+                }
+                self.reload()
+            }
         }
         timer?.invalidate()
         // iCloud changes from the other Mac don't always fire a directory event.
         timer = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { [weak self] _ in self?.reload() }
-        reload()
     }
 
+    /// Lists the folder off the main thread (folder sizes can be slow), then publishes on main.
     func reload() {
+        let d = dir
+        scanQueue.async { [weak self] in
+            guard let self else { return }
+            let list = self.scan(d)
+            DispatchQueue.main.async { self.publish(list) }
+        }
+    }
+
+    /// Synchronous reload, for tests and right after an action.
+    func reloadNow() { publish(scan(dir)) }
+
+    private func publish(_ list: [ShelfItem]) {
+        if list != items { items = list }
+        selection = selection.filter { s in list.contains { $0.url == s } }
+    }
+
+    private func scan(_ dir: URL) -> [ShelfItem] {
         let keys: [URLResourceKey] = [.creationDateKey, .fileSizeKey, .totalFileAllocatedSizeKey, .isDirectoryKey,
                                       .ubiquitousItemDownloadingStatusKey]
         let urls = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: [])) ?? []
@@ -96,8 +133,7 @@ final class ShelfStore: ObservableObject {
             list.append(ShelfItem(url: real, name: name, added: v?.creationDate ?? .distantPast, size: size, pending: pending))
         }
         list.sort { $0.added > $1.added }
-        if list != items { items = list }
-        selection = selection.filter { s in list.contains { $0.url == s } }
+        return list
     }
 
     private func folderSize(_ u: URL) -> Int? {
@@ -137,13 +173,17 @@ final class ShelfStore: ObservableObject {
             NSApp.activate()
             guard a.runModal() == .alertFirstButtonReturn else { return }
         }
-        DispatchQueue.global(qos: .userInitiated).async { [self] in
+        addQueue.async { [self] in
+            var failed = 0
             for f in files {
                 let dst = uniqueURL(f.lastPathComponent)
-                do { try FileManager.default.copyItem(at: f, to: dst) } catch { log("shelf: copy failed (\(f.pathExtension))") }
+                do { try FileManager.default.copyItem(at: f, to: dst) } catch { failed += 1 }
             }
-            log("shelf: added \(files.count) item(s), \(ImageShrink.size(total))")
-            DispatchQueue.main.async { self.reload() }
+            log("shelf: added \(files.count - failed) item(s), \(ImageShrink.size(total))\(failed > 0 ? ", \(failed) failed" : "")")
+            DispatchQueue.main.async {
+                self.reload()
+                if failed > 0 { HUD.show("\(failed) Item\(failed == 1 ? "" : "s") Not Added", symbol: "exclamationmark.triangle.fill", tint: .systemOrange) }
+            }
         }
     }
 
@@ -194,7 +234,17 @@ final class ShelfStore: ObservableObject {
         reload()
     }
 
-    func clear() { trash(items) }
+    /// Asks first: on the iCloud shelf this also removes the items from the other Mac.
+    func clear() {
+        guard !items.isEmpty else { return }
+        let a = NSAlert()
+        a.messageText = "Move all \(items.count) shelf items to the Trash?"
+        a.informativeText = inICloud ? "They are removed from the shelf on your other Macs too. You can get them back from the Trash." : "You can get them back from the Trash."
+        a.addButton(withTitle: "Move to Trash"); a.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        trash(items)
+    }
 }
 
 // MARK: - Shake to open
@@ -260,7 +310,7 @@ final class ShelfPanel: NSObject, NSWindowDelegate {
         panel = p
         ShelfStore.shared.reload()
         if let point, !p.isVisible {
-            let s = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main!
+            guard let s = screen(at: point) else { return }
             var o = NSPoint(x: point.x + 24, y: point.y - p.frame.height / 2)
             o.x = min(max(o.x, s.visibleFrame.minX + 8), s.visibleFrame.maxX - p.frame.width - 8)
             o.y = min(max(o.y, s.visibleFrame.minY + 8), s.visibleFrame.maxY - p.frame.height - 8)
