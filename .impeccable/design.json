@@ -1,0 +1,452 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T20:13:43+00:00",
+  "title": "Design System: Super App",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral",
+        "displayName": "Manual Paper",
+        "canonical": "#F3F1EA",
+        "tonalRamp": [
+          "#3F3E3B",
+          "#6C6B67",
+          "#A4A39D",
+          "#D1CFC9",
+          "#F3F1EA",
+          "#F5F4EE",
+          "#F8F6F1",
+          "#F9F8F4"
+        ]
+      },
+      "paper-dark": {
+        "role": "neutral",
+        "displayName": "Manual Paper, dark",
+        "canonical": "#1C1B19",
+        "tonalRamp": [
+          "#141311",
+          "#161513",
+          "#181816",
+          "#1A1A18",
+          "#1C1B19",
+          "#6A6966",
+          "#ACABA8",
+          "#DFDEDB"
+        ]
+      },
+      "console": {
+        "role": "neutral",
+        "displayName": "Console Grey",
+        "canonical": "#CFCBC3",
+        "tonalRamp": [
+          "#383633",
+          "#5E5B57",
+          "#8D8A84",
+          "#B3AFA8",
+          "#CFCBC3",
+          "#DEDBD4",
+          "#EBE9E4",
+          "#F5F3EF"
+        ]
+      },
+      "console-dark": {
+        "role": "neutral",
+        "displayName": "Console Grey, dark",
+        "canonical": "#262522",
+        "tonalRamp": [
+          "#161513",
+          "#1A1917",
+          "#1F1E1B",
+          "#23221F",
+          "#262522",
+          "#706F6C",
+          "#B0AFAB",
+          "#E1E0DC"
+        ]
+      },
+      "key": {
+        "role": "neutral",
+        "displayName": "Keycap White",
+        "canonical": "#FBFAF6",
+        "tonalRamp": [
+          "#41403D",
+          "#6F6E6B",
+          "#A9A8A5",
+          "#D8D7D3",
+          "#FBFAF6",
+          "#FBFAF6",
+          "#FAF9F5",
+          "#FAF9F5"
+        ]
+      },
+      "key-dark": {
+        "role": "neutral",
+        "displayName": "Keycap White, dark",
+        "canonical": "#24231F",
+        "tonalRamp": [
+          "#161512",
+          "#191815",
+          "#1E1D19",
+          "#21201D",
+          "#24231F",
+          "#6F6E6A",
+          "#AFAEAA",
+          "#E0DFDB"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#1B1B1B",
+        "tonalRamp": [
+          "#141311",
+          "#161514",
+          "#181817",
+          "#1A1A19",
+          "#1B1B1B",
+          "#696967",
+          "#ACABA9",
+          "#DFDEDB"
+        ]
+      },
+      "ink-dark": {
+        "role": "neutral",
+        "displayName": "Ink, dark",
+        "canonical": "#ECE8DF",
+        "tonalRamp": [
+          "#3E3C39",
+          "#696762",
+          "#A09D96",
+          "#CBC8C0",
+          "#ECE8DF",
+          "#F1EEE7",
+          "#F5F3ED",
+          "#F8F7F2"
+        ]
+      },
+      "soft": {
+        "role": "neutral",
+        "displayName": "Soft Ink",
+        "canonical": "#55524B",
+        "tonalRamp": [
+          "#1F1E1B",
+          "#2D2B27",
+          "#3E3B36",
+          "#4B4842",
+          "#55524B",
+          "#8F8C86",
+          "#C0BFBA",
+          "#E6E5E1"
+        ]
+      },
+      "soft-dark": {
+        "role": "neutral",
+        "displayName": "Soft Ink, dark",
+        "canonical": "#A9A49A",
+        "tonalRamp": [
+          "#302E2B",
+          "#4E4C47",
+          "#747169",
+          "#928E85",
+          "#A9A49A",
+          "#C5C2BA",
+          "#DEDBD5",
+          "#F0EFEA"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "#D4CFC4",
+        "tonalRamp": [
+          "#393733",
+          "#605D57",
+          "#908C85",
+          "#B7B2A9",
+          "#D4CFC4",
+          "#E1DED5",
+          "#EDEAE4",
+          "#F5F4EF"
+        ]
+      },
+      "rule-dark": {
+        "role": "neutral",
+        "displayName": "Rule, dark",
+        "canonical": "#3A3833",
+        "tonalRamp": [
+          "#1A1916",
+          "#22211D",
+          "#2C2A26",
+          "#34322E",
+          "#3A3833",
+          "#7D7C77",
+          "#B7B5B1",
+          "#E3E2DE"
+        ]
+      },
+      "red": {
+        "role": "primary",
+        "displayName": "Spot Red",
+        "canonical": "#D7262E",
+        "tonalRamp": [
+          "#391515",
+          "#61191B",
+          "#921F23",
+          "#B92329",
+          "#D7262E",
+          "#E37074",
+          "#EEAFAF",
+          "#F6E0DD"
+        ]
+      },
+      "red-dark": {
+        "role": "primary",
+        "displayName": "Spot Red, dark",
+        "canonical": "#F0525A",
+        "tonalRamp": [
+          "#3E1E1E",
+          "#6B2B2D",
+          "#A23B40",
+          "#CF484F",
+          "#F0525A",
+          "#F48C90",
+          "#F6BFBF",
+          "#F9E5E2"
+        ]
+      },
+      "red-text": {
+        "role": "primary",
+        "displayName": "Red Ink",
+        "canonical": "#A8191F",
+        "tonalRamp": [
+          "#301312",
+          "#4E1415",
+          "#741619",
+          "#92181D",
+          "#A8191F",
+          "#C5676A",
+          "#DDABAA",
+          "#F0DEDB"
+        ]
+      },
+      "red-text-dark": {
+        "role": "primary",
+        "displayName": "Red Ink, dark",
+        "canonical": "#FF8A8F",
+        "tonalRamp": [
+          "#412929",
+          "#714142",
+          "#AC6062",
+          "#DB787C",
+          "#FF8A8F",
+          "#FDB1B3",
+          "#FCD2D1",
+          "#FBECE9"
+        ]
+      },
+      "marker": {
+        "role": "primary",
+        "displayName": "Callout Red",
+        "canonical": "#D7262E",
+        "tonalRamp": [
+          "#391515",
+          "#61191B",
+          "#921F23",
+          "#B92329",
+          "#D7262E",
+          "#E37074",
+          "#EEAFAF",
+          "#F6E0DD"
+        ]
+      },
+      "green": {
+        "role": "secondary",
+        "displayName": "Print Green",
+        "canonical": "#2F6B2F",
+        "tonalRamp": [
+          "#182315",
+          "#1E351C",
+          "#254C24",
+          "#2B5E2A",
+          "#2F6B2F",
+          "#769D74",
+          "#B3C7B0",
+          "#E2E8DD"
+        ]
+      },
+      "green-dark": {
+        "role": "secondary",
+        "displayName": "Print Green, dark",
+        "canonical": "#7FBF6A",
+        "tonalRamp": [
+          "#283421",
+          "#3E5733",
+          "#59824A",
+          "#6FA55C",
+          "#7FBF6A",
+          "#AAD39B",
+          "#CFE5C4",
+          "#EBF2E4"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Page titles above the 2pt ink rule."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Full feature rows, permission titles, cheat-sheet card name."
+      },
+      "row": {
+        "displayName": "Row",
+        "purpose": "Binding and gesture row names, section titles."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Sidebar items, subtitles, control labels."
+      },
+      "note": {
+        "displayName": "Note",
+        "purpose": "Source lines, conflict lines, notes, cheat-sheet entries."
+      },
+      "keycap": {
+        "displayName": "Keycap",
+        "purpose": "Combo text inside keycap cells."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Sidebar group names and status line."
+      },
+      "stamp": {
+        "displayName": "Stamp",
+        "purpose": "Exception stamps only."
+      }
+    },
+    "shadows": [
+      {
+        "name": "floating-card",
+        "value": "0 10px 24px rgba(0,0,0,0.25)",
+        "purpose": "Hold-⌘ cheat-sheet overlay only; the settings window is flat."
+      }
+    ],
+    "motion": [],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Keycap Cell",
+      "kind": "input",
+      "refersTo": "keycap-cell",
+      "description": "Fixed 124x26 recorder cell; click to record a combo. Hover thickens the outline, recording turns it red with a halo.",
+      "html": "<div style=\"display:flex;gap:12px;flex-wrap:wrap\"><button class=\"ds-keycap\">⌥⌘H</button><button class=\"ds-keycap ds-keycap-empty\">None</button><button class=\"ds-keycap ds-keycap-off\">⌥⌘L</button><button class=\"ds-keycap ds-keycap-rec\">⌥⌘…</button></div>",
+      "css": ".ds-keycap{font-family:-apple-system,'SF Pro Text',system-ui,sans-serif;width:124px;height:26px;background:#FBFAF6;color:#1B1B1B;font-size:13px;font-weight:600;letter-spacing:1px;border:1.25px solid #1B1B1B;border-radius:4px;cursor:pointer}.ds-keycap:hover{border-width:1.75px}.ds-keycap:focus-visible{outline:2px solid #D7262E;outline-offset:2px}.ds-keycap-empty{color:#55524B}.ds-keycap-off{border-style:dashed}.ds-keycap-rec{color:#A8191F;border:2px solid #D7262E;box-shadow:0 0 0 4px rgba(215,38,46,0.25)}"
+    },
+    {
+      "name": "Callout Marker",
+      "kind": "custom",
+      "refersTo": "callout-marker",
+      "description": "Red square with a pixel numeral; leads each binding row and badges the called key. Inverts to ink while recording.",
+      "html": "<div style=\"display:flex;gap:10px\"><svg class=\"ds-marker\" width=\"18\" height=\"18\" viewBox=\"0 0 18 18\"><rect x=\"0.75\" y=\"0.75\" width=\"16.5\" height=\"16.5\" fill=\"#D7262E\" stroke=\"#1B1B1B\" stroke-width=\"1.5\"/><rect x=\"8\" y=\"4\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"6\" y=\"6\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"8\" y=\"6\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"8\" y=\"8\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"8\" y=\"10\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"6\" y=\"12\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"8\" y=\"12\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"10\" y=\"12\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/></svg><svg class=\"ds-marker\" width=\"18\" height=\"18\" viewBox=\"0 0 18 18\"><rect x=\"0.75\" y=\"0.75\" width=\"16.5\" height=\"16.5\" fill=\"#D7262E\" stroke=\"#1B1B1B\" stroke-width=\"1.5\"/><rect x=\"6\" y=\"4\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"8\" y=\"4\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"10\" y=\"4\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"10\" y=\"6\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"6\" y=\"8\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"8\" y=\"8\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"10\" y=\"8\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"6\" y=\"10\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"6\" y=\"12\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"8\" y=\"12\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"10\" y=\"12\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/></svg><svg class=\"ds-marker\" width=\"18\" height=\"18\" viewBox=\"0 0 18 18\"><rect x=\"0.75\" y=\"0.75\" width=\"16.5\" height=\"16.5\" fill=\"#1B1B1B\" stroke=\"#D7262E\" stroke-width=\"1.5\"/><rect x=\"6\" y=\"4\" width=\"2\" height=\"2\" fill=\"#F3F1EA\"/><rect x=\"8\" y=\"4\" width=\"2\" height=\"2\" fill=\"#F3F1EA\"/><rect x=\"10\" y=\"4\" width=\"2\" height=\"2\" fill=\"#F3F1EA\"/><rect x=\"10\" y=\"6\" width=\"2\" height=\"2\" fill=\"#F3F1EA\"/><rect x=\"6\" y=\"8\" width=\"2\" height=\"2\" fill=\"#F3F1EA\"/><rect x=\"8\" y=\"8\" width=\"2\" height=\"2\" fill=\"#F3F1EA\"/><rect x=\"10\" y=\"8\" width=\"2\" height=\"2\" fill=\"#F3F1EA\"/><rect x=\"10\" y=\"10\" width=\"2\" height=\"2\" fill=\"#F3F1EA\"/><rect x=\"6\" y=\"12\" width=\"2\" height=\"2\" fill=\"#F3F1EA\"/><rect x=\"8\" y=\"12\" width=\"2\" height=\"2\" fill=\"#F3F1EA\"/><rect x=\"10\" y=\"12\" width=\"2\" height=\"2\" fill=\"#F3F1EA\"/></svg></div>",
+      "css": ".ds-marker{display:block}"
+    },
+    {
+      "name": "Stamp",
+      "kind": "chip",
+      "refersTo": "stamp-exception",
+      "description": "Outlined uppercase stamp for exceptions only: CONFLICT, NEEDED (red, tilted), UNBOUND (soft), GRANTED (green).",
+      "html": "<div style=\"display:flex;gap:12px;align-items:center\"><span class=\"ds-stamp ds-stamp-red\">CONFLICT</span><span class=\"ds-stamp ds-stamp-red\">NEEDED</span><span class=\"ds-stamp ds-stamp-soft\">UNBOUND</span><span class=\"ds-stamp ds-stamp-green\">GRANTED</span></div>",
+      "css": ".ds-stamp{font-family:-apple-system,'SF Pro Text',system-ui,sans-serif;font-stretch:condensed;font-size:10px;font-weight:800;letter-spacing:0.8px;padding:2px 6px;border:1.5px solid currentColor;border-radius:2px;display:inline-block}.ds-stamp-red{color:#A8191F;transform:rotate(-3deg)}.ds-stamp-soft{color:#55524B}.ds-stamp-green{color:#2F6B2F}"
+    },
+    {
+      "name": "Diagram Keys",
+      "kind": "custom",
+      "refersTo": "keyboard-diagram",
+      "description": "Keys on the keyboard line drawing: plain, called (tint plus in-corner badge), lit (ink fill) for the focused row.",
+      "html": "<svg class=\"ds-diagram\" width=\"200\" height=\"36\" viewBox=\"0 0 200 36\"><rect x=\"2\" y=\"4\" width=\"56\" height=\"28\" rx=\"4\" fill=\"#FBFAF6\" stroke=\"#1B1B1B\" stroke-width=\"1.5\"/><text x=\"30\" y=\"22\" font-family=\"-apple-system,system-ui\" font-size=\"12\" fill=\"#55524B\" text-anchor=\"middle\">G</text><rect x=\"70\" y=\"4\" width=\"56\" height=\"28\" rx=\"4\" fill=\"rgba(215,38,46,0.14)\" stroke=\"#1B1B1B\" stroke-width=\"1.5\"/><text x=\"91\" y=\"22\" font-family=\"-apple-system,system-ui\" font-size=\"12\" font-weight=\"700\" fill=\"#1B1B1B\" text-anchor=\"middle\">H</text><rect x=\"111\" y=\"5.5\" width=\"13\" height=\"13\" fill=\"#D7262E\"/><rect x=\"111.75\" y=\"6.25\" width=\"11.5\" height=\"11.5\" fill=\"none\" stroke=\"#1B1B1B\" stroke-width=\"1.5\"/><rect x=\"115.5\" y=\"8.5\" width=\"1.4\" height=\"1.4\" fill=\"#FFFFFF\"/><rect x=\"116.9\" y=\"8.5\" width=\"1.4\" height=\"1.4\" fill=\"#FFFFFF\"/><rect x=\"118.3\" y=\"8.5\" width=\"1.4\" height=\"1.4\" fill=\"#FFFFFF\"/><rect x=\"118.3\" y=\"9.9\" width=\"1.4\" height=\"1.4\" fill=\"#FFFFFF\"/><rect x=\"115.5\" y=\"11.3\" width=\"1.4\" height=\"1.4\" fill=\"#FFFFFF\"/><rect x=\"116.9\" y=\"11.3\" width=\"1.4\" height=\"1.4\" fill=\"#FFFFFF\"/><rect x=\"118.3\" y=\"11.3\" width=\"1.4\" height=\"1.4\" fill=\"#FFFFFF\"/><rect x=\"115.5\" y=\"12.7\" width=\"1.4\" height=\"1.4\" fill=\"#FFFFFF\"/><rect x=\"115.5\" y=\"14.1\" width=\"1.4\" height=\"1.4\" fill=\"#FFFFFF\"/><rect x=\"116.9\" y=\"14.1\" width=\"1.4\" height=\"1.4\" fill=\"#FFFFFF\"/><rect x=\"118.3\" y=\"14.1\" width=\"1.4\" height=\"1.4\" fill=\"#FFFFFF\"/><rect x=\"138\" y=\"4\" width=\"56\" height=\"28\" rx=\"4\" fill=\"#1B1B1B\" stroke=\"#1B1B1B\" stroke-width=\"1.5\"/><text x=\"166\" y=\"22\" font-family=\"-apple-system,system-ui\" font-size=\"12\" font-weight=\"700\" fill=\"#F3F1EA\" text-anchor=\"middle\">⌘</text></svg>",
+      "css": ".ds-diagram{display:block}"
+    },
+    {
+      "name": "Binding Row",
+      "kind": "custom",
+      "refersTo": "binding-row",
+      "description": "Numbered row: callout, name over source note, keycap cell, stamp column. Hover fills keycap white.",
+      "html": "<div class=\"ds-row\"><svg class=\"ds-marker\" width=\"18\" height=\"18\" viewBox=\"0 0 18 18\"><rect x=\"0.75\" y=\"0.75\" width=\"16.5\" height=\"16.5\" fill=\"#D7262E\" stroke=\"#1B1B1B\" stroke-width=\"1.5\"/><rect x=\"8\" y=\"4\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"6\" y=\"6\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"8\" y=\"6\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"8\" y=\"8\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"8\" y=\"10\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"6\" y=\"12\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"8\" y=\"12\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"10\" y=\"12\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/></svg><div class=\"ds-row-text\"><div class=\"ds-row-name\">Left Half</div><div class=\"ds-row-note\">From Rectangle Pro</div></div><span class=\"ds-row-cell\">⌥⌘H</span><span class=\"ds-row-stamp\"></span></div><div class=\"ds-row\"><svg class=\"ds-marker\" width=\"18\" height=\"18\" viewBox=\"0 0 18 18\"><rect x=\"0.75\" y=\"0.75\" width=\"16.5\" height=\"16.5\" fill=\"#D7262E\" stroke=\"#1B1B1B\" stroke-width=\"1.5\"/><rect x=\"6\" y=\"4\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"8\" y=\"4\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"10\" y=\"4\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"10\" y=\"6\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"6\" y=\"8\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"8\" y=\"8\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"10\" y=\"8\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"6\" y=\"10\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"6\" y=\"12\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"8\" y=\"12\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/><rect x=\"10\" y=\"12\" width=\"2\" height=\"2\" fill=\"#FFFFFF\"/></svg><div class=\"ds-row-text\"><div class=\"ds-row-name\">Right Half</div><div class=\"ds-row-note ds-red\">Same keys as Tile Front 4</div></div><span class=\"ds-row-cell\">⌥⌘L</span><span class=\"ds-row-stamp\"><span style=\"font-size:10px;font-weight:800;letter-spacing:0.8px;color:#A8191F;border:1.5px solid #A8191F;border-radius:2px;padding:2px 6px;display:inline-block;transform:rotate(-3deg)\">CONFLICT</span></span></div>",
+      "css": ".ds-row{font-family:-apple-system,'SF Pro Text',system-ui,sans-serif;display:flex;align-items:center;gap:12px;height:36px;padding:0 4px;border-bottom:1px solid #D4CFC4;background:#F3F1EA;width:520px}.ds-row:hover{background:#FBFAF6}.ds-row .ds-marker{width:26px}.ds-row-text{flex:1}.ds-row-name{font-size:13px;font-weight:600;color:#1B1B1B}.ds-row-note{font-size:12px;color:#55524B}.ds-red{color:#A8191F}.ds-row-cell{width:124px;height:26px;display:flex;align-items:center;justify-content:center;background:#FBFAF6;border:1.25px solid #1B1B1B;border-radius:4px;font-size:13px;font-weight:600;letter-spacing:1px;color:#1B1B1B}.ds-row-stamp{width:80px;text-align:right}"
+    },
+    {
+      "name": "Sidebar",
+      "kind": "nav",
+      "refersTo": "sidebar-item",
+      "description": "Console-grey sidebar; ink-filled selection with paper text; red-ink problem counts.",
+      "html": "<nav class=\"ds-side\"><div class=\"ds-side-group\">Controls</div><a class=\"ds-side-item ds-on\" href=\"#\">Shortcuts</a><a class=\"ds-side-item\" href=\"#\">Gestures</a><div class=\"ds-side-group\">System</div><a class=\"ds-side-item\" href=\"#\">Permissions<span class=\"ds-badge\">2</span></a></nav>",
+      "css": ".ds-side{font-family:-apple-system,'SF Pro Text',system-ui,sans-serif;background:#CFCBC3;width:208px;padding:8px 12px;border-right:1px solid #1B1B1B}.ds-side-group{font-size:11px;font-weight:600;color:#55524B;padding:12px 8px 4px}.ds-side-item{display:flex;align-items:center;height:28px;padding:0 8px;font-size:13px;color:#1B1B1B;text-decoration:none;border-radius:4px}.ds-side-item:focus-visible{outline:2px solid #D7262E;outline-offset:1px}.ds-on{background:#1B1B1B;color:#F3F1EA}.ds-badge{margin-left:auto;font-size:11px;font-weight:700;color:#A8191F}.ds-on .ds-badge{color:#F3F1EA}"
+    },
+    {
+      "name": "Page Header",
+      "kind": "custom",
+      "description": "Title row with trailing control, soft subtitle, 2pt ink rule.",
+      "html": "<header class=\"ds-head\"><h1>Shortcuts</h1><p>Click a key cell, then press the new combo. ⎋ cancels, ⌫ clears.</p></header>",
+      "css": ".ds-head{font-family:-apple-system,'SF Pro Text',system-ui,sans-serif;background:#F3F1EA;border-bottom:2px solid #1B1B1B;padding-bottom:12px;width:520px}.ds-head h1{margin:0 0 4px;font-size:22px;font-weight:700;color:#1B1B1B}.ds-head p{margin:0;font-size:13px;color:#55524B}"
+    },
+    {
+      "name": "Cheat Sheet Card",
+      "kind": "card",
+      "refersTo": "cheat-card",
+      "description": "Hold-⌘ overlay: paper card, 2pt ink border, the system's only shadow.",
+      "html": "<div class=\"ds-card\"><div class=\"ds-card-h\">Capture &amp; Scan</div><div class=\"ds-card-r\"><span>Copy Text from Screen</span><b>⇧⌘1</b></div><div class=\"ds-card-r\"><span>Scan QR Code</span><b>⇧⌘2</b></div></div>",
+      "css": ".ds-card{font-family:-apple-system,'SF Pro Text',system-ui,sans-serif;background:#F3F1EA;border:2px solid #1B1B1B;border-radius:8px;padding:22px;width:300px;box-shadow:0 10px 24px rgba(0,0,0,0.25)}.ds-card-h{font-size:12px;font-weight:700;color:#1B1B1B;border-bottom:1.5px solid #1B1B1B;padding-bottom:4px;margin-bottom:4px}.ds-card-r{display:flex;justify-content:space-between;height:24px;align-items:center;font-size:12px;color:#1B1B1B;border-bottom:1px solid #D4CFC4}.ds-card-r b{letter-spacing:0.8px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Handheld Manual",
+    "overview": "The settings window reads as the CONTROLS spread of a 90s handheld game instruction manual. Every shortcut and gesture is called out on a line drawing of the thing you press (a keyboard, a trackpad, a Magic Mouse), numbered to the row that rebinds it. The ground is printed-manual paper, the sidebar is console grey, everything is drawn in a single ink at a small set of fixed stroke weights, and red is the printer's spot colour for callouts and live recording.\n\nDensity is a reference page, not a form. Rows are fixed height, keycap cells are fixed width so the combo column never jitters, and state is printed onto the row (a stamp, a dashed keycap) rather than expressed by fading it. The window refuses System Settings' grouped inset forms and coloured icon tiles; native AppKit controls (segmented pickers, switches, push buttons) are kept and tinted, not reskinned.\n\nThe world is a native macOS one: SF Pro for all text, SF Symbols in ink for sidebar icons, Mac keycap glyphs (⌘ ⌥ ⇧ ⌃ ⌫ ⎋ ⇥) as legends and in copy. The only bespoke letterforms are the 3x5 pixel numerals inside callout markers, which tie the page to the pixel S app icon.",
+    "keyCharacteristics": [
+      "Line drawings of the input device, with numbered red callout badges inside the called key's top-right corner.",
+      "One ink for text and line art; strokes at fixed weights by role.",
+      "Two flat neutral layers (paper content, console sidebar), separated by a 1 pt ink line.",
+      "Fixed-width keycap cells (124 x 26) as the recorder and the combo column.",
+      "Stamps for exceptions only; module-off bindings drawn with a dashed keycap, never dimmed."
+    ],
+    "rules": [
+      {
+        "name": "The Ink Selection Rule",
+        "body": "Selection is an ink fill with paper text (sidebar item, highlighted key on the drawing), never red. A selected or hovered binding row takes a keycap-white fill and lights its key and modifiers on the drawing.",
+        "section": "colors"
+      },
+      {
+        "name": "The Spot Colour Rule",
+        "body": "Red is the printer's second plate: callout badges, recording, gesture motion marks, problems, and the module-switch tint. Red as text always uses Red Ink, never Spot Red.",
+        "section": "colors"
+      },
+      {
+        "name": "The Pixel Numeral Rule",
+        "body": "The 3x5 pixel digits are drawn only inside callout markers and in-key badges. Never as running text, headings or counts.",
+        "section": "typography"
+      },
+      {
+        "name": "The Printed Page Rule",
+        "body": "Nothing inside the settings window casts a shadow. If an element needs to stand forward, it gets an ink outline or a keycap-white fill.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** draw the device being controlled and number its called keys, with the badge inside the key's top-right corner and the same number on the row.",
+      "**Do** use ink for selection (ink fill, paper text) and keep red for callouts, recording, motion marks, problems and the module-switch tint.",
+      "**Do** set red text in Red Ink (#A8191F light, #FF8A8F dark), never Spot Red.",
+      "**Do** keep combos in fixed 124 pt keycap cells with an 80 pt stamp column, so the column never moves.",
+      "**Do** show a module-off binding with a dashed keycap outline at full contrast.",
+      "**Do** keep strokes to the role weights (1, 1.25, 1.5, 1.75, 2 pt).",
+      "**Do** use Mac keycap glyphs (⌘ ⌥ ⇧ ⌃ ⌫ ⎋) for keys and combos; they are the manual's material."
+    ],
+    "donts": [
+      "**Don't** use System Settings' grouped inset forms or coloured icon tiles.",
+      "**Don't** stamp normal state: no ON or OFF stamps. Stamps mark exceptions (CONFLICT, UNBOUND, NEEDED, GRANTED).",
+      "**Don't** dim a settings binding row because its module is off; the dashed keycap carries that state. (The cheat sheet, a quick reference, lists only active, bound shortcuts.)",
+      "**Don't** draw leader lines from callouts across the keyboard.",
+      "**Don't** use pixel numerals outside callout markers.",
+      "**Don't** add shadows inside the settings window; the cheat-sheet overlay is the only floating surface."
+    ]
+  }
+}

@@ -1,0 +1,293 @@
+// Trackpad and Magic Mouse gestures, ported from BetterTouchTool.
+// Raw touches come from the private MultitouchSupport framework.
+
+import AppKit
+import IOKit
+
+// MARK: - Bindings
+
+enum Gesture: String, CaseIterable {
+    case tpSwipeLeft = "Trackpad: 3-finger swipe left"
+    case tpSwipeRight = "Trackpad: 3-finger swipe right"
+    case tpSwipeUp = "Trackpad: 3-finger swipe up"
+    case tpSwipeDown = "Trackpad: 3-finger swipe down"
+    case tpTap = "Trackpad: 3-finger tap"
+    case mouseSwipeUp = "Mouse: 2-finger swipe up"
+    case mouseSwipeDown = "Mouse: 2-finger swipe down"
+    case mouseTap = "Mouse: 2-finger tap"
+}
+
+extension Gesture {
+    var id: String { String(describing: self) }
+    var isMouse: Bool { rawValue.hasPrefix("Mouse") }
+    /// The part after "Trackpad: " / "Mouse: ".
+    var shortName: String { String(rawValue.split(separator: ":", maxSplits: 1).last ?? "").trimmingCharacters(in: .whitespaces) }
+    var fingers: Int { isMouse ? 2 : 3 }
+}
+
+/// User override for a gesture's output; nil = default. Stored as "key,carbonMods" or "click".
+func gestureOutput(_ g: Gesture) -> Output? {
+    guard let s = defaults.string(forKey: "Gesture.\(g.id)") else { return gestureBindings[g] }
+    if s == "click" { return .cmdClick }
+    let p = s.split(separator: ",").compactMap { UInt32($0) }
+    guard p.count == 2 else { return gestureBindings[g] }
+    let combo = KeyCombo(key: p[0], mods: p[1])
+    var f: CGEventFlags = []
+    let m = combo.menuMods
+    if m.contains(.command) { f.insert(.maskCommand) }
+    if m.contains(.option) { f.insert(.maskAlternate) }
+    if m.contains(.control) { f.insert(.maskControl) }
+    if m.contains(.shift) { f.insert(.maskShift) }
+    if (123...126).contains(p[0]) { f.formUnion([.maskNumericPad, .maskSecondaryFn]) }
+    return .keys(CGKeyCode(p[0]), f, combo.label)
+}
+
+func setGestureOutput(_ g: Gesture, _ combo: KeyCombo?) {
+    if let c = combo { defaults.set("\(c.key),\(c.mods)", forKey: "Gesture.\(g.id)") }
+    else { defaults.removeObject(forKey: "Gesture.\(g.id)") }
+}
+
+/// The default output as a combo, for the recorder (nil for ⌘-click).
+func gestureCombo(_ g: Gesture) -> KeyCombo? {
+    guard case .keys(let k, let f, _)? = gestureOutput(g) else { return nil }
+    var m: UInt32 = 0
+    if f.contains(.maskCommand) { m |= 256 }
+    if f.contains(.maskShift) { m |= 512 }
+    if f.contains(.maskAlternate) { m |= 2048 }
+    if f.contains(.maskControl) { m |= 4096 }
+    return KeyCombo(key: UInt32(k), mods: m)
+}
+
+enum Output {
+    case keys(CGKeyCode, CGEventFlags, String)
+    case cmdClick
+
+    var label: String {
+        switch self {
+        case .keys(_, _, let l): return l
+        case .cmdClick: return "⌘-Click"
+        }
+    }
+}
+
+private let cmd: CGEventFlags = .maskCommand
+private let cmdOptArrow: CGEventFlags = [.maskCommand, .maskAlternate, .maskNumericPad, .maskSecondaryFn]
+
+let gestureBindings: [Gesture: Output] = [
+    .tpSwipeLeft: .keys(123, cmdOptArrow, "⌥⌘←"),
+    .tpSwipeRight: .keys(124, cmdOptArrow, "⌥⌘→"),
+    .tpSwipeUp: .keys(17, cmd, "⌘T"),
+    .tpSwipeDown: .keys(13, cmd, "⌘W"),
+    .tpTap: .cmdClick,
+    .mouseSwipeUp: .keys(17, cmd, "⌘T"),
+    .mouseSwipeDown: .keys(13, cmd, "⌘W"),
+    .mouseTap: .cmdClick,
+]
+
+// MARK: - Device kinds and tuning (normalized surface units, 0...1 per axis)
+
+struct Profile {
+    let fingers: Int
+    let swipeX: Float?          // nil = no horizontal swipes
+    let swipeY: Float
+    let tapMaxMove: Float
+    let tapMaxTime: Double
+    let left, right, up, down, tap: Gesture?
+}
+
+let trackpadProfile = Profile(fingers: 3, swipeX: 0.10, swipeY: 0.12, tapMaxMove: 0.03, tapMaxTime: 0.30,
+                              left: .tpSwipeLeft, right: .tpSwipeRight, up: .tpSwipeUp, down: .tpSwipeDown,
+                              tap: .tpTap)
+let mouseProfile = Profile(fingers: 2, swipeX: nil, swipeY: 0.18, tapMaxMove: 0.04, tapMaxTime: 0.30,
+                           left: nil, right: nil, up: .mouseSwipeUp, down: .mouseSwipeDown, tap: .mouseTap)
+
+/// Magic Mouse family IDs; everything else is treated as a trackpad.
+let mouseFamilies: Set<Int32> = [112, 113, 114]
+
+// MARK: - Output
+
+func perform(_ gesture: Gesture, detail: String) {
+    guard active(.gestures), let out = gestureOutput(gesture) else { return }
+    log("\(isDryRun ? "[dry] " : "")\(gesture.rawValue) -> \(out.label) \(detail)")
+    if isDryRun { return }
+    guard AXIsProcessTrusted() else { return log("skipped: Accessibility not granted") }
+    let src = CGEventSource(stateID: .hidSystemState)
+    switch out {
+    case .keys(let code, let flags, _):
+        for down in [true, false] {
+            let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: down)
+            e?.flags = flags
+            e?.post(tap: .cghidEventTap)
+        }
+    case .cmdClick:
+        let loc = CGEvent(source: nil)?.location ?? .zero
+        for type in [CGEventType.leftMouseDown, .leftMouseUp] {
+            let e = CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: loc, mouseButton: .left)
+            e?.flags = .maskCommand
+            e?.setIntegerValueField(.mouseEventClickState, value: 1)
+            e?.post(tap: .cghidEventTap)
+        }
+    }
+}
+
+// MARK: - Recognizer (one per device)
+
+/// Time of the last physical mouse button press. A Magic Mouse "tap" that
+/// overlaps a real click is the click, not a tap.
+var lastButtonPress = 0.0
+
+struct Recognizer {
+    let profile: Profile
+    var active = false, cancelled = false, fired = false
+    var maxFingers = 0
+    var startTime = 0.0, startUptime = 0.0
+    var origin: (x: Float, y: Float)?
+    var maxDrift: Float = 0
+
+    init(profile: Profile) { self.profile = profile }
+    mutating func reset() { self = Recognizer(profile: profile) }
+
+    mutating func frame(_ fingers: UnsafeMutablePointer<MTFinger>?, count n: Int, time: Double) -> (Gesture, String)? {
+        let p = profile
+        if n == 0 {
+            defer { reset() }
+            let dur = time - startTime
+            let clicked = lastButtonPress >= startUptime
+            if active, maxFingers >= 2, isDryRun {
+                let s = String(format: "touch: %d fingers, %.2fs, drift=%.3f%@%@", maxFingers, dur, maxDrift,
+                               cancelled ? ", too many fingers" : "", fired ? ", fired" : "")
+                DispatchQueue.main.async { log(s) }
+            }
+            if active, !cancelled, !fired, !clicked, maxFingers == p.fingers,
+               dur < p.tapMaxTime, maxDrift < p.tapMaxMove, let tap = p.tap {
+                return (tap, String(format: "dur=%.2fs drift=%.3f", dur, maxDrift))
+            }
+            return nil
+        }
+        if !active {
+            active = true
+            startTime = time
+            startUptime = ProcessInfo.processInfo.systemUptime
+        }
+        maxFingers = max(maxFingers, n)
+        if maxFingers > p.fingers { cancelled = true }
+        guard n == p.fingers, !cancelled, let f = fingers else {
+            origin = nil
+            return nil
+        }
+        var cx: Float = 0, cy: Float = 0
+        for i in 0..<n { cx += f[i].normalized.pos.x; cy += f[i].normalized.pos.y }
+        cx /= Float(n); cy /= Float(n)
+        guard let o = origin else { origin = (cx, cy); return nil }
+        let dx = cx - o.x, dy = cy - o.y
+        maxDrift = max(maxDrift, (dx * dx + dy * dy).squareRoot())
+        guard !fired else { return nil }
+        let detail = String(format: "dx=%.3f dy=%.3f", dx, dy)
+        if let sx = p.swipeX, abs(dx) >= sx, abs(dx) > abs(dy) * 1.5, let g = dx < 0 ? p.left : p.right {
+            fired = true
+            return (g, detail)
+        }
+        if abs(dy) >= p.swipeY, abs(dy) > abs(dx) * 1.5, let g = dy > 0 ? p.up : p.down {  // y grows upward
+            fired = true
+            return (g, detail)
+        }
+        return nil
+    }
+}
+
+private var recognizers: [Int: Recognizer] = [:]
+private let lock = NSLock()
+private var seenDevices = Set<Int>()
+private(set) var touchFrames = 0  // diagnostics: proves callbacks arrive
+
+private let contactCallback: MTContactCallbackFunction = { device, fingers, n, time, _ in
+    let key = Int(bitPattern: device)
+    lock.lock()
+    touchFrames &+= 1
+    var hit: (Gesture, String)?
+    if !seenDevices.contains(key) {
+        seenDevices.insert(key)
+        DispatchQueue.main.async { log("first touch frame from a device") }
+    }
+    if var r = recognizers[key] {
+        hit = r.frame(fingers, count: Int(n), time: time)
+        recognizers[key] = r
+    }
+    lock.unlock()
+    if let (g, d) = hit { DispatchQueue.main.async { perform(g, detail: d) } }
+    return 0
+}
+
+// MARK: - Devices
+
+struct DeviceInfo { let family: Int32; var isMouse: Bool { mouseFamilies.contains(family) } }
+private(set) var deviceInfo: [DeviceInfo] = []
+private var devices: [MTDeviceRef] = []
+private var deviceList: CFMutableArray?
+
+func startDevices() {
+    stopDevices()
+    guard let list = MTDeviceCreateList()?.takeRetainedValue() else { return }
+    deviceList = list
+    lock.lock()
+    for i in 0..<CFArrayGetCount(list) {
+        guard let raw = CFArrayGetValueAtIndex(list, i) else { continue }
+        let dev = UnsafeMutableRawPointer(mutating: raw)
+        var family: Int32 = 0
+        _ = MTDeviceGetFamilyID(dev, &family)
+        let info = DeviceInfo(family: family)
+        recognizers[Int(bitPattern: dev)] = Recognizer(profile: info.isMouse ? mouseProfile : trackpadProfile)
+        deviceInfo.append(info)
+        devices.append(dev)
+    }
+    lock.unlock()
+    for dev in devices {
+        MTRegisterContactFrameCallback(dev, contactCallback)
+        MTDeviceStart(dev, 0)
+    }
+    log("devices: " + deviceInfo.map { "\($0.isMouse ? "mouse" : "trackpad")(family \($0.family))" }.joined(separator: ", "))
+}
+
+func stopDevices() {
+    for dev in devices {
+        MTUnregisterContactFrameCallback(dev, contactCallback)
+        MTDeviceStop(dev)
+    }
+    lock.lock()
+    devices.removeAll(); deviceInfo.removeAll(); recognizers.removeAll(); seenDevices.removeAll()
+    lock.unlock()
+    deviceList = nil
+}
+
+private var restartWork: DispatchWorkItem?
+func scheduleRestart(_ why: String) {
+    restartWork?.cancel()
+    let w = DispatchWorkItem { log("rescan: \(why)"); startDevices() }
+    restartWork = w
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: w)
+}
+
+private var notifyPort: IONotificationPortRef?
+private var addedIter: io_iterator_t = 0
+
+/// Re-scan when a multitouch device (Magic Trackpad, Magic Mouse) appears, on wake,
+/// and track physical clicks for the Magic Mouse tap filter.
+func watchDevices() {
+    notifyPort = IONotificationPortCreate(kIOMainPortDefault)
+    if let port = notifyPort {
+        CFRunLoopAddSource(CFRunLoopGetMain(), IONotificationPortGetRunLoopSource(port).takeUnretainedValue(), .defaultMode)
+        let cb: IOServiceMatchingCallback = { _, iter in
+            var n = 0
+            while case let s = IOIteratorNext(iter), s != 0 { IOObjectRelease(s); n += 1 }
+            if n > 0 { DispatchQueue.main.async { scheduleRestart("device added") } }
+        }
+        IOServiceAddMatchingNotification(port, kIOFirstMatchNotification,
+                                         IOServiceMatching("AppleMultitouchDevice"), cb, nil, &addedIter)
+        while case let s = IOIteratorNext(addedIter), s != 0 { IOObjectRelease(s) }
+    }
+    NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
+                                                      object: nil, queue: .main) { _ in scheduleRestart("wake") }
+    NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { _ in
+        lastButtonPress = ProcessInfo.processInfo.systemUptime
+    }
+}

@@ -1,0 +1,18 @@
+# build outputs
+build/
+releases/
+dist/
+*.dmg
+
+# design review renders and decision mocks (contain local device names)
+.impeccable/review/
+.impeccable/mocks/
+.impeccable/decision-payload.json
+Resources/dmg-background-preview.png
+
+# local secrets for release.sh
+.env.notary
+.env*.local
+
+.DS_Store
+.impeccable/hook.cache.json
