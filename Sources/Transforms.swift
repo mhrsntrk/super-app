@@ -97,8 +97,10 @@ func decodeJWTObject(_ s: String) -> [String: Any]? {
             if isLast, seg.split(separator: ".").count == 3 {
                 let p = seg.split(separator: ".")
                 kb = ["header": jwtPart(p[0]) ?? [:], "payload": jwtPart(p[1]) ?? [:]]
-            } else if let arr = base64URLData(String(seg)).flatMap(jsonObject) as? [Any] {
-                disclosures.append(arr.count == 3 ? ["salt": arr[0], "name": arr[1], "value": arr[2]] : ["salt": arr[0], "value": arr.last ?? NSNull()])
+            } else if let arr = base64URLData(String(seg)).flatMap(jsonObject) as? [Any], arr.count >= 2 {
+                // A disclosure is [salt, name, value] (object property) or [salt, value] (array element).
+                // Anything shorter is malformed and skipped, never indexed.
+                disclosures.append(arr.count == 3 ? ["salt": arr[0], "name": arr[1], "value": arr[2]] : ["salt": arr[0], "value": arr[arr.count - 1]])
             }
         }
         out["disclosures"] = disclosures
