@@ -7,7 +7,7 @@
 macos (native AppKit menu-bar agent, macOS 14+, no web surface)
 
 ## Users
-The owner, a product person who codes, on two Macs: a MacBook Pro usually docked to an LG 4K display, and a MacBook Air. Works all day across terminals (Ghostty), browsers (Brave, Helium), Xcode, Slack and Zoom calls, and digital-identity tooling (wallets, verifiers, QR-based credential flows). Personal tool now; designed so it could be released later without a rewrite.
+The author, a product person who codes, on two Macs: a MacBook Pro usually docked to an external 4K display, and a MacBook Air. Works all day across terminals (Ghostty), browsers (Brave, Helium), Xcode, Slack and Zoom calls, and digital-identity tooling (wallets, verifiers, QR-based credential flows). Personal tool now; designed so it could be released later without a rewrite.
 
 ## Product Purpose
 Replace a drawer of single-purpose Mac utilities (BetterTouchTool, Rectangle Pro, CleanShot X, Paste, Lungo) with one small menu-bar app that does only the parts actually used. Success: those apps can be quit, nothing in daily muscle memory breaks, and the whole thing stays light enough to forget it is running.
@@ -18,8 +18,8 @@ One app built from the owner's real configurations of the tools it replaces: bin
 ## Operating Context
 - Lives in the menu bar; the menu is the everyday surface. The settings window is opened occasionally to change a shortcut, check permissions, or turn a feature on.
 - Docks and undocks often (LG 4K plus built-in display), so window layouts change with the display setup.
-- Frequent calls (Zoom, Slack, Jabra and B&O headsets).
-- Two Macs; `~/Developer` is synced between them by Syncthing, so build outputs and settings must not depend on per-machine paths. Settings sync goes through iCloud Drive.
+- Frequent calls with Bluetooth and USB headsets.
+- Two Macs; source folders are synced between them by a file-sync tool that does not carry `.git`, so build outputs and settings must not depend on per-machine paths. Settings sync goes through iCloud Drive.
 
 ## Capabilities and Constraints
 - Shipped: trackpad and Magic Mouse gestures (private MultitouchSupport framework), window shortcuts and edge snapping (Accessibility API), screenshots via `screencapture`, clipboard history with picker, Keep Awake (IOKit power assertions), mic mute (CoreAudio), colour picker, dry-run mode, menu-bar icon states (live, dry run, paused, awake, muted).

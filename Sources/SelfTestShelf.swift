@@ -113,7 +113,7 @@ func shelfSelfTest(renderTo dir: String) async {
     t(ShelfAction.info([item("photo.jpg")]))
     t(ShelfAction.rename([item("badge.png")], pattern: "{name}-{n}", in: store))
     store.add(text: "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2lzc3Vlci5leGFtcGxlIn0.c2ln")
-    store.add(link: URL(string: "https://su.engineering/academy")!)
+    store.add(link: URL(string: "https://example.com/docs")!)
     store.reload()
     t("items now: \(store.items.count) (" + store.items.map(\.name).sorted().joined(separator: ", ") + ")")
 

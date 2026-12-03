@@ -545,7 +545,7 @@ final class ClipboardPicker: NSObject, NSTableViewDataSource, NSTableViewDelegat
     func renderPreview(to url: URL) {
         let now = Date()
         rows = [
-            ClipItem(kind: .text, text: "Pinned: ssh vps -L 5432:localhost:5432", app: "Ghostty", date: now.addingTimeInterval(-86400), pinned: true),
+            ClipItem(kind: .text, text: "Pinned: ssh dev.example.com -L 5432:localhost:5432", app: "Ghostty", date: now.addingTimeInterval(-86400), pinned: true),
             ClipItem(kind: .text, text: "Quarterly summary for the board", rtf: Data(), app: "Pages", date: now.addingTimeInterval(-40)),
             ClipItem(kind: .files, text: "/Applications/Safari.app", files: ["/Applications/Safari.app"], app: "Finder", date: now.addingTimeInterval(-300)),
             ClipItem(kind: .text, text: "https://example.com/a/very/long/link/that/should/truncate/nicely/at/the/end/of/the/row", app: "Brave Browser", date: now.addingTimeInterval(-900)),

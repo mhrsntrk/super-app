@@ -3,10 +3,11 @@
 set -euo pipefail
 cd "${0:A:h}"
 
-# Developer ID (same as release.sh) so dev and release builds share one designated
-# requirement and one Accessibility grant.
-# Override with SIGN_ID=- for ad-hoc.
-SIGN_ID="${SIGN_ID:-804BEAED84E62E3830887FA312E8323C926BC283}"   # Developer ID, same as releases
+# Signing identity from .env.notary (gitignored; see .env.notary.example). Use the same
+# Developer ID as release.sh so dev and release builds share one Accessibility grant.
+# Without it the app is signed ad-hoc (fine for CI and trying it out).
+[[ -f .env.notary ]] && { set -a; . ./.env.notary; set +a; }
+SIGN_ID="${SIGN_ID:--}"
 APP="build/Super App.app"
 
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"

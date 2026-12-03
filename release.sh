@@ -1,15 +1,14 @@
 #!/bin/zsh
-# Build a Developer ID signed, notarized and stapled "Super App.dmg" for other Macs.
-# Credentials: the same App Store Connect API key as Velum (APPLE_API_KEY, APPLE_API_ISSUER),
-# read from ~/Developer/velum/apps/desktop/.env.notary unless already in the environment.
+# Build a Developer ID signed, notarized and stapled "Super App.dmg", and publish it as a
+# GitHub release (pass --no-publish to skip). Credentials come from .env.notary (gitignored;
+# see .env.notary.example): DEV_ID, APPLE_API_KEY, APPLE_API_ISSUER.
 set -euo pipefail
 cd "${0:A:h}"
 
-if [[ -z "${APPLE_API_KEY:-}" ]]; then
-  set -a; . ~/Developer/velum/apps/desktop/.env.notary; set +a
-fi
-# Two Developer ID certs share one name, so pin the newer one by SHA-1.
-DEV_ID="${DEV_ID:-804BEAED84E62E3830887FA312E8323C926BC283}"
+[[ -f .env.notary ]] && { set -a; . ./.env.notary; set +a; }
+: "${DEV_ID:?set DEV_ID (Developer ID SHA-1) in .env.notary}"
+: "${APPLE_API_KEY:?set APPLE_API_KEY in .env.notary}"
+: "${APPLE_API_ISSUER:?set APPLE_API_ISSUER in .env.notary}"
 KEY="$HOME/.appstoreconnect/private_keys/AuthKey_${APPLE_API_KEY}.p8"
 VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Info.plist)
 APP="build/Super App.app"
@@ -46,3 +45,13 @@ spctl -a -vvv -t exec "$APP"
 spctl -a -vvv -t install "$DMG"
 xcrun stapler validate "$DMG"
 ls -l "$DMG"
+
+if [[ "${1:-}" != "--no-publish" ]]; then
+  echo "== GitHub release v$VERSION"
+  NOTES="${RELEASE_NOTES:-Super App $VERSION. Signed with Developer ID and notarized by Apple.}"
+  if gh release view "v$VERSION" >/dev/null 2>&1; then
+    gh release upload "v$VERSION" "$DMG" --clobber
+  else
+    gh release create "v$VERSION" "$DMG" --title "Super App $VERSION" --notes "$NOTES"
+  fi
+fi

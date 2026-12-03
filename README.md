@@ -1,6 +1,10 @@
 # Super App
 
-One small menu-bar app covering the parts of BetterTouchTool, Rectangle Pro, CleanShot X, Paste and Lungo that are actually in use, plus a colour picker. Plain Swift, no dependencies.
+One small menu-bar app for macOS that covers the parts of BetterTouchTool, Rectangle Pro, CleanShot X, Paste, Lungo, Yoink and PopClip I actually used: trackpad gestures, window shortcuts and layouts, screenshots, text and QR capture, clipboard history, a drag shelf, actions on selected text, mic mute, Keep Awake and a colour picker. Plain Swift, no dependencies, about 0% CPU at idle.
+
+[![CI](https://github.com/mhrsntrk/super-app/actions/workflows/ci.yml/badge.svg)](https://github.com/mhrsntrk/super-app/actions/workflows/ci.yml)
+
+**Install:** download the latest notarized DMG from [Releases](https://github.com/mhrsntrk/super-app/releases), open it and drag Super App to Applications. Requires macOS 14 or later. Super App checks Releases once a day and tells you when a new version is out (it never installs anything by itself).
 
 ## Gestures (from BetterTouchTool)
 
@@ -17,11 +21,12 @@ One small menu-bar app covering the parts of BetterTouchTool, Rectangle Pro, Cle
 | Shortcut | Action |
 |---|---|
 | ⌥⌘C | Almost maximize (90%, centred) |
-| ⌥⌘H / ⌥⌘L | Left / right half |
+| ⌥⌘H / ⌥⌘L | Left / right half; press again for two thirds, again for one third |
 | ⌥⌘J / ⌥⌘K | First / last third |
 | ⌥⌘M | Maximize |
 | ⌥⌘T | Tidy: all windows on the screen into a grid |
 | ⌥⌘X | Tile 2×2: the four front-most windows |
+| ⌃⌥⌘→ / ⌃⌥⌘← | Move the window to the next / previous display, same relative place |
 
 Drag a window to the left, top or right screen edge to snap it to the left half, full screen or right half.
 
@@ -40,6 +45,7 @@ Not included: annotation editor, scrolling capture, OCR, cloud upload, Quick Acc
 | Shortcut | Action |
 |---|---|
 | ⇧⌘1 | Drag over an area; its text is copied (on-device Vision; cannot read Turkish) |
+| ⌃⌥P | Drag over an area to pin it above every window (⎋, double-click or ✕ closes it) |
 | ⇧⌘2 | Drag over a QR code; its content is copied and a panel decodes it: OpenID4VP requests (`client_id`, `request_uri`), OID4VCI credential offers (pretty JSON), JWTs, links |
 
 Both need Screen Recording permission.
@@ -53,7 +59,7 @@ Both need Screen Recording permission.
 
 - Stores text (with rich text), images and files. Keeps the last 300 items; pinned items are never dropped.
 - Never stores copies that password managers mark as concealed or transient.
-- History stays on this Mac in `~/Library/Application Support/Super App/Clipboard`. Clipboard contents never go to the log.
+- History stays on this Mac in `~/Library/Application Support/Super App/Clipboard`, encrypted (AES-GCM) with a key kept in this Mac's Keychain. Clipboard contents never go to the log.
 - The menu shows pinned and recent items (click one to copy it) and has Clear History.
 - **Edit an item:** ⌘E in the picker edits the selected text or link in the preview pane. ⌘↩ saves, ⌘⇧↩ saves and pastes, ⎋ cancels. Editing drops rich-text formatting. The Clipboard menu also has **Edit Current Clipboard…**, which opens the newest item ready to edit.
 - **iPhone and iPad copies** (Universal Clipboard) are recorded too, labelled "Universal Clipboard", and copied images from the phone are shrunk like any other. They are read off the main thread because macOS fetches them from the device on first read.
@@ -83,7 +89,7 @@ Copied screenshots and images are re-encoded smaller before you paste: a lossles
 
 ## Display layouts
 
-Remembers where windows are for each display setup (for example "LG HDR 4K" versus the built-in display alone), every 90 seconds or when saved by hand, and restores them when that setup reconnects. Off by default because it moves windows; dry run only logs.
+Remembers where windows are for each display setup (for example an external 4K display versus the built-in display alone), every 90 seconds or when saved by hand, and restores them when that setup reconnects. Off by default because it moves windows; dry run only logs.
 
 ## Keep Awake (from Lungo)
 
@@ -120,15 +126,28 @@ A pixel badge with the S cut out of it. Solid means live, outlined means dry run
 
 ## Use
 
-- Build and install: `./build.sh install` (to `~/Applications/Super App.app`). `swift tools/make-icons.swift .` redraws the icons.
-- Each feature has its own toggle. Everything except gestures starts off. Quit the app a feature replaces before turning it on, or both will respond.
-- Dry run (on by default) logs gestures, shortcuts and the clipboard's automatic ⌘V to `~/Library/Logs/SuperApp.log` instead of performing them. Keep Awake and the colour picker are explicit menu actions, so they always run.
-- `--selftest` logs the window frames, clipboard capture rules, colour conversions, transforms, QR decoding and a Keep Awake on/off cycle without touching your windows or clipboard. `--render-picker <file.png>` draws the clipboard picker with sample items; `--render-settings <dir>` draws every settings page in light and dark; `--render-panels <dir>` draws the picker, QR panel and HUD; `--test-shelf <dir>` runs image shrinking and every shelf action in a temporary folder and renders the shelf and selection bar; `--open-settings` opens the window at launch.
-- Design: `PRODUCT.md`, `DESIGN.md`, and the direction contract in `.impeccable/surfaces/`.
-- Needs Accessibility permission (keys, clicks, windows, paste-back) and Screen Recording permission (screenshots).
-- The bundle ID is still `com.mhrsntrk.swipes`. Changing it would drop the granted permissions.
-- Touches come from the private `MultitouchSupport` framework. A macOS update could break it.
+- Each feature has its own toggle. Window shortcuts, edge snapping, screenshots, clipboard history and layouts start off. Quit the app a feature replaces before turning it on, or both will respond.
+- **Dry run** (on by default) logs instead of acting for: gestures, window shortcuts, edge snapping, layout restores, screenshots, the clipboard's automatic ⌘V and automatic image shrinking. Everything you trigger on purpose still works in dry run: mic mute, Keep Awake, the colour picker, text and QR capture, pin, the shelf, the clipboard picker and selection actions. The log is `~/Library/Logs/SuperApp.log` (rotated at 1 MB).
+- Needs Accessibility permission (keys, clicks, windows, paste-back, selection) and Screen Recording permission (screenshots, text and QR capture, pin).
+- Touches come from the private `MultitouchSupport` framework, so a macOS update could break gestures.
+- If Super App crashes, the menu offers the macOS crash report on the next launch.
+
+## Build and test
+
+```sh
+./build.sh              # builds build/Super App.app (ad-hoc signed unless .env.notary sets SIGN_ID)
+./build.sh install      # also installs it to ~/Applications
+"build/Super App.app/Contents/MacOS/SuperApp" --run-tests   # exits non-zero on any failure
+```
+
+The test run never touches your clipboard, shelf, settings or iCloud Drive: it uses private pasteboards, temporary folders and in-memory values. CI runs the same build and tests on every push. Other flags: `--selftest`, `--render-settings <dir>`, `--render-panels <dir>`, `--test-shelf <dir>`, `--test-mic` (mutes the current mic for about a second) and `--open-settings`.
+
+Design notes live in `PRODUCT.md`, `DESIGN.md` and `.impeccable/surfaces/`; open ideas in `IDEAS.md`.
 
 ## Release for other Macs
 
-`./release.sh` builds, signs with Developer ID (hardened runtime), notarizes and staples the app, wraps it in a DMG with a custom install window (art from `tools/make-dmg-background.swift`, Finder layout in `tools/dmg-settings.py`, built with `dmgbuild` in `build/.venv`), notarizes and staples that, and writes `releases/Super-App-<version>.dmg` (synced by Syncthing; `build/` and `dist/` are not). Bump `CFBundleShortVersionString` in `Info.plist` first. Uses the App Store Connect API key from `~/Developer/velum/apps/desktop/.env.notary` and pins the Developer ID cert by SHA-1, because two certs share the same name.
+Copy `.env.notary.example` to `.env.notary` and fill it in. `./release.sh` builds, signs with Developer ID (hardened runtime), notarizes and staples the app, wraps it in a DMG with a custom install window (art from `tools/make-dmg-background.swift`, Finder layout in `tools/dmg-settings.py`, built with `dmgbuild` in `build/.venv`), notarizes and staples that, and writes `releases/Super-App-<version>.dmg` (synced by Syncthing; `build/` and `dist/` are not). Bump `CFBundleShortVersionString` in `Info.plist` first. It then publishes the DMG as a GitHub release (`--no-publish` skips that). The Developer ID certificate is pinned by SHA-1 in `.env.notary`, which matters when two certificates share a name.
+
+## Licence
+
+MIT. See `LICENSE`.
