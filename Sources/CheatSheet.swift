@@ -135,8 +135,11 @@ final class CheatSheet {
     }
 
     /// `pinned`: opened from settings, stays until the next click or key.
+    private var generation = 0
+
     func show(pinned: Bool) {
         self.pinned = pinned
+        generation += 1
         let host = NSHostingView(rootView: CheatSheetCard(pinned: pinned))
         host.frame.size = host.fittingSize
         let p = panel ?? {
@@ -149,7 +152,7 @@ final class CheatSheet {
         panel = p
         p.contentView = host
         let m = NSEvent.mouseLocation
-        let s = NSScreen.screens.first { NSMouseInRect(m, $0.frame, false) } ?? NSScreen.main!
+        guard let s = screen(at: m) else { return }
         p.setFrame(NSRect(x: s.visibleFrame.midX - host.frame.width / 2, y: s.visibleFrame.midY - host.frame.height / 2,
                           width: host.frame.width, height: host.frame.height), display: true)
         p.alphaValue = 0
@@ -160,6 +163,8 @@ final class CheatSheet {
 
     func hide() {
         guard let p = panel, p.isVisible else { return }
-        NSAnimationContext.runAnimationGroup({ $0.duration = 0.12; p.animator().alphaValue = 0 }, completionHandler: { p.orderOut(nil) })
+        let gen = generation
+        NSAnimationContext.runAnimationGroup({ $0.duration = 0.12; p.animator().alphaValue = 0 },
+                                             completionHandler: { [weak self] in if self?.generation == gen { p.orderOut(nil) } })
     }
 }

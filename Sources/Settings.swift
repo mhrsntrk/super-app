@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 // MARK: - Modules and settings
 
@@ -57,6 +57,11 @@ var isDryRun: Bool {
 
 func active(_ m: Module) -> Bool { isEnabled && m.isOn }
 
+/// The screen under a point, or any screen; nil only when no display is attached.
+func screen(at p: NSPoint) -> NSScreen? {
+    NSScreen.screens.first { NSMouseInRect(p, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens.first
+}
+
 // MARK: - Log
 
 let logURL = FileManager.default.homeDirectoryForCurrentUser
@@ -64,9 +69,19 @@ let logURL = FileManager.default.homeDirectoryForCurrentUser
 private let logQueue = DispatchQueue(label: "swipes.log")
 private let stamp = ISO8601DateFormatter()
 
+/// Off in `--run-tests`, so tests never write to the user's log.
+var logEnabled = true
+
 func log(_ msg: String) {
+    guard logEnabled else { return }
     let line = "\(stamp.string(from: Date())) \(msg)\n"
     logQueue.async {
+        // Rotate at 1 MB: keep one previous file.
+        if let size = try? logURL.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 1_000_000 {
+            let old = logURL.deletingPathExtension().appendingPathExtension("1.log")
+            try? FileManager.default.removeItem(at: old)
+            try? FileManager.default.moveItem(at: logURL, to: old)
+        }
         if let h = try? FileHandle(forWritingTo: logURL) {
             h.seekToEndOfFile()
             h.write(line.data(using: .utf8)!)

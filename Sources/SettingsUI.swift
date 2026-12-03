@@ -33,6 +33,9 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) { RecorderState.shared.recordingID = nil }
+    /// Switching away (another app, minimise) ends a recording, so hotkeys never stay off.
+    func windowDidResignKey(_ notification: Notification) { RecorderState.shared.recordingID = nil }
+    func windowDidMiniaturize(_ notification: Notification) { RecorderState.shared.recordingID = nil }
 }
 
 // MARK: - Model
@@ -59,7 +62,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 /// Re-renders the window whenever settings or hotkeys change, from anywhere (menu, sync, recorder).
 final class SettingsModel: ObservableObject {
     static let shared = SettingsModel()
-    @Published var page: SettingsPage = .shortcuts
+    @Published var page: SettingsPage = .shortcuts { didSet { RecorderState.shared.recordingID = nil } }
     @Published var tick = 0
     private var observers: [Any] = []
     init() {

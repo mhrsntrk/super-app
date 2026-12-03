@@ -26,6 +26,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Mic.shared.onChange = { [weak self] in self?.updateIcon() }
         SettingsSync.shared.onApply = { [weak self] in self?.applyModules() }
         SettingsSync.shared.start()
+        Updates.shared.onChange = { [weak self] in self?.updateIcon() }
+        Updates.shared.schedule()
+        if !CrashReports.unseen().isEmpty { log("crash report found from an earlier run") }
         CheatSheet.shared.start()
         SelectionBar.shared.start()
         Shaker.shared.start()
@@ -114,11 +117,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let fake = Array(repeating: AXUIElementCreateSystemWide(), count: 5)
             log("selftest   grid of 5: " + grid(fake, in: workArea(s)).map { "\($0.1)" }.joined(separator: " "))
         }
-        let was = isDryRun
+        // Force dry run for these, then put back exactly what was stored (not the --dry-run flag's value).
+        let stored = defaults.object(forKey: "DryRun")
         isDryRun = true
         WindowAction.allCases.forEach { run($0) }
         Capture.allCases.forEach { run($0) }
-        isDryRun = was
+        if let stored { defaults.set(stored, forKey: "DryRun") } else { defaults.removeObject(forKey: "DryRun") }
 
         // Clipboard capture rules, on a private pasteboard (the real one is untouched).
         let pb = NSPasteboard(name: .init("SuperApp.selftest"))
@@ -173,6 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if active(.snapping) { snapper.start() } else { snapper.stop() }
         Clipboard.shared.sync()
         Layouts.shared.sync()
+        ShelfStore.shared.relocateIfNeeded()
         updateIcon()
     }
 
@@ -262,6 +267,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let more = NSMenuItem(title: "Quick Settings", action: nil, keyEquivalent: "")
         more.submenu = settingsMenu()
         menu.addItem(more)
+        if let a = Updates.shared.available {
+            menu.addItem(action("Download Super App \(a.version)…", #selector(downloadUpdate), symbol: "arrow.down.circle"))
+        } else {
+            menu.addItem(action("Check for Updates…", #selector(checkUpdates)))
+        }
+        if !CrashReports.unseen().isEmpty {
+            menu.addItem(action("Super App Quit Unexpectedly. Show Report", #selector(showCrash), symbol: "exclamationmark.triangle"))
+        }
         menu.addItem(action("About Super App", #selector(about)))
         menu.addItem(action("Quit Super App", #selector(NSApplication.terminate(_:)), key: "q", target: NSApp))
     }
@@ -290,7 +303,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             sub.addItem(.sectionHeader(title: title))
             for g in Gesture.allCases where g.rawValue.hasPrefix(prefix) {
                 let name = g.rawValue.dropFirst(prefix.count).capitalizedFirst
-                sub.addItem(info("\(name)  →  \(gestureBindings[g]!.label)"))
+                sub.addItem(info("\(name)  →  \(gestureOutput(g)?.label ?? "")"))
             }
         }
         sub.addItem(.separator())
@@ -332,7 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         sub.addItem(.separator())
         sub.addItem(info("\(Clipboard.shared.items.count) items · images and text, stored on this Mac only", small: true))
         let edit = action("Edit Current Clipboard…", #selector(editClipboard))
-        edit.isEnabled = Module.clipboard.isOn && !Clipboard.shared.items.isEmpty
+        edit.isEnabled = active(.clipboard) && !Clipboard.shared.items.isEmpty
         sub.addItem(edit)
         sub.addItem(action("Restore Last Original Image", #selector(restoreOriginal)))
         sub.addItem(action("Clear History (Keeps Pinned)", #selector(clearClipboard)))
@@ -516,6 +529,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func toggleMic() { Mic.shared.toggle() }
     @objc func toggleShelf() { ShelfPanel.shared.toggle() }
+    @objc func checkUpdates() { Updates.shared.check(userInitiated: true) }
+    @objc func downloadUpdate() { Updates.shared.download() }
+    @objc func showCrash() { CrashReports.showLatest() }
+    @objc func pinArea() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { Pin.captureAndPin() } }
     @objc func restoreOriginal() { ImageShrink.restoreLastOriginal() }
     @objc func editClipboard() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { ClipboardPicker.shared.showEditingNewest() } }
     @objc func openSettings() { SettingsWindow.shared.show() }
@@ -560,7 +577,33 @@ extension Substring {
     var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
+/// Settings from before the bundle ID changed (com.mhrsntrk.swipes → com.mhrsntrk.superapp) move over once.
+func migrateDefaultsFromOldBundleID() {
+    guard !defaults.bool(forKey: "Migrated.fromSwipes"), let old = UserDefaults(suiteName: "com.mhrsntrk.swipes") else { return }
+    var moved = 0
+    for (k, v) in old.dictionaryRepresentation() where defaults.object(forKey: k) == nil {
+        // Only our own keys; the suite also returns global ones.
+        guard k.contains(".") || ["Enabled", "DryRun"].contains(k), !k.hasPrefix("NS"), !k.hasPrefix("Apple"), !k.hasPrefix("com.apple") else { continue }
+        defaults.set(v, forKey: k); moved += 1
+    }
+    defaults.set(true, forKey: "Migrated.fromSwipes")
+    if moved > 0 { log("migrated \(moved) setting(s) from the old bundle ID") }
+}
+
 let app = NSApplication.shared
+
+if CommandLine.arguments.contains("--run-tests") {
+    // Headless test run: no menu-bar item, no monitors, no real data. Exit code = failures > 0.
+    logEnabled = false
+    app.setActivationPolicy(.prohibited)
+    Task { @MainActor in
+        let code = await TestRunner.run()
+        exit(code)
+    }
+    app.run()
+}
+
+migrateDefaultsFromOldBundleID()
 let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
