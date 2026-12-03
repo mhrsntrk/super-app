@@ -471,6 +471,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             "Synced \($0.formatted(.relative(presentation: .named)))\(sync.lastSource.map { " · \($0)" } ?? "")" } ?? "Waiting for iCloud Drive")
         sub.addItem(info(syncStatus, small: true))
         sub.addItem(.separator())
+        let upd = action("Check for Updates Daily", #selector(toggleUpdates))
+        upd.state = Updates.shared.enabled ? .on : .off
+        sub.addItem(upd)
         let login = action("Launch at Login", #selector(toggleLogin))
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         sub.addItem(login)
@@ -530,6 +533,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func toggleMic() { Mic.shared.toggle() }
     @objc func toggleShelf() { ShelfPanel.shared.toggle() }
     @objc func checkUpdates() { Updates.shared.check(userInitiated: true) }
+    @objc func toggleUpdates() { Updates.shared.enabled.toggle() }
     @objc func downloadUpdate() { Updates.shared.download() }
     @objc func showCrash() { CrashReports.showLatest() }
     @objc func pinArea() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { Pin.captureAndPin() } }

@@ -1,153 +1,287 @@
+<img src="docs/media/icon.png" alt="" width="120" align="right">
+
 # Super App
 
-One small menu-bar app for macOS that covers the parts of BetterTouchTool, Rectangle Pro, CleanShot X, Paste, Lungo, Yoink and PopClip I actually used: trackpad gestures, window shortcuts and layouts, screenshots, text and QR capture, clipboard history, a drag shelf, actions on selected text, mic mute, Keep Awake and a colour picker. Plain Swift, no dependencies, about 0% CPU at idle.
+One menu-bar app instead of a drawer of Mac utilities. Trackpad gestures, window shortcuts and
+layouts, screenshots, text and QR capture, clipboard history, a drag shelf, actions on selected
+text, mic mute, Keep Awake and a colour picker, in about a megabyte.
 
-[![CI](https://github.com/mhrsntrk/super-app/actions/workflows/ci.yml/badge.svg)](https://github.com/mhrsntrk/super-app/actions/workflows/ci.yml)
+**[Download the latest release](https://github.com/mhrsntrk/super-app/releases/latest)**: a
+notarized DMG, free and MIT licensed. macOS 14 or later.
 
-**Install:** download the latest notarized DMG from [Releases](https://github.com/mhrsntrk/super-app/releases), open it and drag Super App to Applications. Requires macOS 14 or later. Super App checks Releases once a day and tells you when a new version is out (it never installs anything by itself).
+[![ci](https://img.shields.io/github/actions/workflow/status/mhrsntrk/super-app/ci.yml?branch=main&label=ci)](https://github.com/mhrsntrk/super-app/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/mhrsntrk/super-app?label=release)](https://github.com/mhrsntrk/super-app/releases/latest)
+[![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![platform](https://img.shields.io/badge/macOS-14%2B-lightgrey?logo=apple)](#quickstart)
 
-## Gestures (from BetterTouchTool)
+Super App started as a way to quit BetterTouchTool, Rectangle Pro, CleanShot X, Paste and Lungo
+without losing the parts of them I used every day. It was built from those apps' real settings,
+read out of their preference files, so the defaults are a working setup rather than a demo: the
+same gestures, the same shortcuts, the same 5 pt window gap. Every feature is a switch, and the app
+starts in a dry run that logs what it would do, so it can sit next to the apps it replaces until
+you are ready to quit them.
 
-| Device | Gesture | Sends |
+<p align="center">
+  <img src="docs/media/settings-shortcuts-light.png" alt="Settings window: every shortcut called out on a keyboard drawing" width="49%">
+  <img src="docs/media/clipboard-picker.png" alt="Clipboard picker with a decoded SD-JWT in the preview" width="49%">
+</p>
+
+## Honest comparison
+
+The apps Super App replaces are better at their own job. If you use BetterTouchTool's hundreds of
+triggers, CleanShot's annotation editor or Paste's iCloud history, keep them. What Super App offers
+is narrow:
+
+- One app, one set of permissions, one menu, one settings window, roughly 0% CPU and 50 MB of memory
+  when idle.
+- The everyday 20% of five apps, with no subscriptions and no accounts.
+- A few things none of them do: QR codes and selected text decoded as OpenID4VP requests,
+  credential offers, JWTs and SD-JWTs; copied screenshots shrunk with a lossless palette encoder;
+  a drag shelf that syncs between your Macs through iCloud Drive.
+
+| Replaces | What Super App covers | What it does not |
 |---|---|---|
-| Trackpad | 3-finger swipe left / right | ⌥⌘← / ⌥⌘→ (previous / next tab) |
-| Trackpad | 3-finger swipe up / down | ⌘T / ⌘W |
-| Trackpad | 3-finger tap | ⌘ + click |
-| Magic Mouse | 2-finger swipe up / down | ⌘T / ⌘W |
-| Magic Mouse | 2-finger tap | ⌘ + click |
+| BetterTouchTool | 3-finger trackpad and 2-finger Magic Mouse swipes and taps, rebindable | Per-app gestures, the other trigger types |
+| Rectangle Pro | Halves, thirds, maximize, tidy, 2×2, move between displays, edge snapping, layouts per display setup | Most of its other actions, its own gestures |
+| CleanShot X | Screen, area and toolbar captures to the clipboard; text and QR capture; pin to screen | Annotation, scrolling capture, recording to a file, cloud upload |
+| Paste | Searchable history with preview, pins, transforms, edit, Universal Clipboard | Pinboards, history sync across devices |
+| Lungo | Keep Awake with durations, plus blocking idle sleep | |
+| Yoink, Dropover | Drag shelf with actions, kept in iCloud Drive | Multiple shelves |
+| PopClip | A bar of actions on selected text | Extensions |
 
-## Windows (from Rectangle Pro, 5 px gap)
+## How it works
 
-| Shortcut | Action |
-|---|---|
-| ⌥⌘C | Almost maximize (90%, centred) |
-| ⌥⌘H / ⌥⌘L | Left / right half; press again for two thirds, again for one third |
-| ⌥⌘J / ⌥⌘K | First / last third |
-| ⌥⌘M | Maximize |
-| ⌥⌘T | Tidy: all windows on the screen into a grid |
-| ⌥⌘X | Tile 2×2: the four front-most windows |
-| ⌃⌥⌘→ / ⌃⌥⌘← | Move the window to the next / previous display, same relative place |
-
-Drag a window to the left, top or right screen edge to snap it to the left half, full screen or right half.
-
-## Screenshots (from CleanShot X, copied to the clipboard)
-
-| Shortcut | Action |
-|---|---|
-| ⌘⇧3 | Screen under the cursor |
-| ⌘⇧4 | Area (press space to pick a window) |
-| ⌘⇧5 | macOS capture toolbar, which also records video |
-
-Not included: annotation editor, scrolling capture, OCR, cloud upload, Quick Access overlay.
-
-## Copy text and scan QR codes
-
-| Shortcut | Action |
-|---|---|
-| ⇧⌘1 | Drag over an area; its text is copied (on-device Vision; cannot read Turkish) |
-| ⌃⌥P | Drag over an area to pin it above every window (⎋, double-click or ✕ closes it) |
-| ⇧⌘2 | Drag over a QR code; its content is copied and a panel decodes it: OpenID4VP requests (`client_id`, `request_uri`), OID4VCI credential offers (pretty JSON), JWTs, links |
-
-Both need Screen Recording permission.
-
-## Clipboard history (from Paste)
-
-⌘⇧V opens a picker over the current app. Type to search, use ↑↓ to move, ↩ to paste, ⇧↩ to paste as plain text, ⌘1 to ⌘9 to paste one of the first nine items, ⌘P to pin and ⌘⌫ to delete.
-
-- A preview pane shows the whole item: full text with counts, the image, or the files. JWTs, SD-JWTs and JSON are decoded automatically.
-- ⌘T transforms the selected text and pastes the result: decode JWT / SD-JWT (with disclosures), pretty-print or minify JSON, Base64 and URL encode/decode, remove tracking from links, change case, sort or dedupe lines.
-
-- Stores text (with rich text), images and files. Keeps the last 300 items; pinned items are never dropped.
-- Never stores copies that password managers mark as concealed or transient.
-- History stays on this Mac in `~/Library/Application Support/Super App/Clipboard`, encrypted (AES-GCM) with a key kept in this Mac's Keychain. Clipboard contents never go to the log.
-- The menu shows pinned and recent items (click one to copy it) and has Clear History.
-- **Edit an item:** ⌘E in the picker edits the selected text or link in the preview pane. ⌘↩ saves, ⌘⇧↩ saves and pastes, ⎋ cancels. Editing drops rich-text formatting. The Clipboard menu also has **Edit Current Clipboard…**, which opens the newest item ready to edit.
-- **iPhone and iPad copies** (Universal Clipboard) are recorded too, labelled "Universal Clipboard", and copied images from the phone are shrunk like any other. They are read off the main thread because macOS fetches them from the device on first read.
-
-## Drag shelf
-
-Shake the pointer while dragging files (or press ⌃⌥D) and a shelf appears. Drop files, images, text or links; switch apps; drag them out again, one at a time or all at once with the stack handle. Space previews, ⌘A selects all, ⌫ moves to the Trash.
-
-The shelf is a folder in `iCloud Drive/Super App/Shelf` (or on this Mac only, in settings), so the Air sees the same items. Items are copied in, never moved, and removing them sends them to the Trash. Only what you drop there goes to iCloud.
-
-Actions work on the selection (or everything) and add their result as a new item, so they chain:
-
-- **Shrink:** images (palette PNG for screenshots, JPEG for photos), PDFs, videos (HEVC).
-- **Convert:** JPEG, PNG, HEIC, WebP (needs `cwebp`); half size (@1x) or 1280 px wide; images to one PDF; PDF pages to images.
-- **Clean:** removes location, camera and other metadata from images and PDFs; keeps photo orientation.
-- **Zip:** zip, unzip, rename with `{name}`, `{n}`, `{date}`.
-- **Read:** copy text from images (Vision), scan QR codes, SHA-256, file info; copy as paths, Markdown links, file URLs or base64 data URIs.
-- **Send:** AirDrop, any Share service, or copy to a folder (recent folders remembered).
-
-## Selection actions
-
-Select text in any app and a small bar offers Copy, Search (or Open for a link), the most useful transforms for that text (Decode JWT, Format JSON, Base64, URL Decode, Clean Link) and More. A click copies the result; ⇧-click replaces the selection where the app allows it. ⌃⌥A opens the bar for the current selection. Text is read through Accessibility, never by copying, and password fields are skipped. In settings the bar can show on every selection, only when ⌥ is held, or only from the shortcut.
-
-## Shrink copied images
-
-Copied screenshots and images are re-encoded smaller before you paste: a lossless palette PNG when the image has 256 colours or fewer (most UI screenshots), a 256-colour PNG or JPEG otherwise, whichever is smaller (photos always JPEG to avoid banding). A result is used only if it saves at least 15%. The last 10 originals stay on this Mac; **Restore Last Original Image** is in the Clipboard menu. Dry run only logs the sizes.
-
-## Display layouts
-
-Remembers where windows are for each display setup (for example an external 4K display versus the built-in display alone), every 90 seconds or when saved by hand, and restores them when that setup reconnects. Off by default because it moves windows; dry run only logs.
-
-## Keep Awake (from Lungo)
-
-Durations from 15 minutes to "until turned off". The default is 4 hours, as in Lungo. While it is on, the menu-bar icon shows a pixel dot in its corner.
-
-Unlike Lungo, it also blocks system idle sleep, not only display sleep, so Tailscale and downloads keep running. Closing the lid without an external display still sleeps the Mac.
-
-## Microphone mute
-
-⌃⌥M mutes or unmutes the microphone for every app. A pop-up confirms each change, and the menu-bar badge turns red while muted.
-
-- Uses the input device's hardware mute where it has one, otherwise sets input volume to 0 and restores the old level afterwards.
-- A headset or AirPods connected while muted are muted too.
-- Quitting Super App unmutes. After a crash, the next launch restores the microphone.
-- `--test-mic` mutes for about a second, checks the device and unmutes.
-
-## Colour picker
-
-Pick a colour anywhere on screen and copy it as HEX, `rgb()`, `hsl()` or a SwiftUI `Color`. Colours are converted to sRGB first, so values from P3 displays are correct. The last eight colours are kept in the menu.
-
-## Settings window and cheat sheet
-
-Open with Settings… (⌘,) in the menu. Designed as the CONTROLS page of a 90s handheld manual: each shortcut is called out with a red pixel number on a keyboard line drawing, gestures are drawn on a trackpad and mouse. Click a key cell and press a new combo to rebind it (⎋ cancels, ⌫ clears); conflicts are stamped on the row. Gesture outputs are rebindable the same way.
-
-Hold ⌘ on its own (0.9 s by default) to see every active shortcut and gesture; release to close.
-
-## iCloud settings sync
-
-Feature switches, every shortcut and gesture binding, and small preferences are kept in `iCloud Drive/Super App/settings.json` and picked up by your other Macs within about 20 seconds. The first sync on a Mac merges instead of overwriting. Clipboard history, layouts, dry run and pause never sync.
-
-## Menu-bar icon
-
-A pixel badge with the S cut out of it. Solid means live, outlined means dry run, dimmed means paused, a corner dot means Keep Awake is on, and red means the microphone is muted.
-
-## Use
-
-- Each feature has its own toggle. Window shortcuts, edge snapping, screenshots, clipboard history and layouts start off. Quit the app a feature replaces before turning it on, or both will respond.
-- **Dry run** (on by default) logs instead of acting for: gestures, window shortcuts, edge snapping, layout restores, screenshots, the clipboard's automatic ⌘V and automatic image shrinking. Everything you trigger on purpose still works in dry run: mic mute, Keep Awake, the colour picker, text and QR capture, pin, the shelf, the clipboard picker and selection actions. The log is `~/Library/Logs/SuperApp.log` (rotated at 1 MB).
-- Needs Accessibility permission (keys, clicks, windows, paste-back, selection) and Screen Recording permission (screenshots, text and QR capture, pin).
-- Touches come from the private `MultitouchSupport` framework, so a macOS update could break gestures.
-- If Super App crashes, the menu offers the macOS crash report on the next launch.
-
-## Build and test
-
-```sh
-./build.sh              # builds build/Super App.app (ad-hoc signed unless .env.notary sets SIGN_ID)
-./build.sh install      # also installs it to ~/Applications
-"build/Super App.app/Contents/MacOS/SuperApp" --run-tests   # exits non-zero on any failure
+```mermaid
+flowchart LR
+    subgraph in["What it listens to"]
+        mt["Trackpad and mouse touches<br/>(MultitouchSupport)"]
+        hk["Global shortcuts<br/>(Carbon hot keys)"]
+        ev["Mouse and modifier events<br/>(NSEvent monitors)"]
+        pb["Clipboard changes<br/>(pasteboard poll)"]
+    end
+    subgraph app["Super App"]
+        mods["Modules, each with a switch<br/>and a dry run"]
+    end
+    subgraph out["What it does"]
+        keys["Posts key and click events"]
+        ax["Moves windows<br/>(Accessibility API)"]
+        cap["Captures and reads the screen<br/>(screencapture, Vision)"]
+        sys["Mic mute, Keep Awake<br/>(CoreAudio, IOKit)"]
+    end
+    in --> mods --> out
+    mods --> local["This Mac: encrypted clipboard history,<br/>Keychain key, layouts, log"]
+    mods --> icloud["iCloud Drive › Super App:<br/>settings.json, Shelf/"]
 ```
 
-The test run never touches your clipboard, shelf, settings or iCloud Drive: it uses private pasteboards, temporary folders and in-memory values. CI runs the same build and tests on every push. Other flags: `--selftest`, `--render-settings <dir>`, `--render-panels <dir>`, `--test-shelf <dir>`, `--test-mic` (mutes the current mic for about a second) and `--open-settings`.
+Everything runs locally. The only network request is a daily read of this repository's latest
+release (`api.github.com`), and it can be turned off. Data that crosses to your other Macs goes
+through your own iCloud Drive: the settings file and items you drop on the shelf, nothing else.
 
-Design notes live in `PRODUCT.md`, `DESIGN.md` and `.impeccable/surfaces/`; open ideas in `IDEAS.md`.
+## Quickstart
 
-## Release for other Macs
+1. Download the DMG from [Releases](https://github.com/mhrsntrk/super-app/releases/latest), open it
+   and drag Super App onto Applications.
+2. Launch it. A pixel S badge appears in the menu bar, outlined while in dry run.
+3. Grant permissions from **Settings › Permissions**: Accessibility (gestures, windows, paste-back,
+   selection actions) and Screen Recording (screenshots, text and QR capture, pin).
+4. Use it in dry run for a while. Gestures and shortcuts are recognised and written to
+   `~/Library/Logs/SuperApp.log` instead of acting.
+5. Switch over one app at a time: turn off its triggers or quit it, then turn the matching module
+   on in Super App. Keep macOS's own 3-finger gestures off in System Settings › Trackpad, or both
+   fire.
+6. Choose **Live** at the bottom of the settings sidebar.
 
-Copy `.env.notary.example` to `.env.notary` and fill it in. `./release.sh` builds, signs with Developer ID (hardened runtime), notarizes and staples the app, wraps it in a DMG with a custom install window (art from `tools/make-dmg-background.swift`, Finder layout in `tools/dmg-settings.py`, built with `dmgbuild` in `build/.venv`), notarizes and staples that, and writes `releases/Super-App-<version>.dmg` (synced by Syncthing; `build/` and `dist/` are not). Bump `CFBundleShortVersionString` in `Info.plist` first. It then publishes the DMG as a GitHub release (`--no-publish` skips that). The Developer ID certificate is pinned by SHA-1 in `.env.notary`, which matters when two certificates share a name.
+Hold ⌘ on its own for a second at any time to see every active shortcut and gesture.
 
-## Licence
+<p align="center">
+  <img src="docs/media/cheat-sheet.png" alt="Cheat sheet: every active shortcut and gesture" width="80%">
+</p>
 
-MIT. See `LICENSE`.
+## What you get
+
+**Gestures.** Three-finger swipes left and right switch tabs, up opens one, down closes one, and a
+tap is a ⌘-click. On a Magic Mouse, two-finger swipes and a tap do the same. Each output is a
+shortcut you can rebind. Only fingers actually touching the surface count, so a resting thumb does
+not turn a scroll into a swipe.
+
+**Windows.** Halves, thirds, almost-maximize, maximize, tidy into a grid and tile the front four,
+all with a 5 pt gap. Press a half shortcut again to go to two thirds, then one third. Move a window
+to the next or previous display in the same relative place. Drag a window to the left, top or
+right edge to snap it; edges shared with another display are ignored.
+
+**Layouts per display setup.** Window positions are remembered for each arrangement of displays
+and restored when that arrangement comes back, for example when you dock. Windows are matched by
+title first, so browser tabs changing their titles do not swap windows.
+
+**Capture.** Screen, area and the macOS capture toolbar, straight to the clipboard. Copy text from
+any area of the screen (on-device Vision). Scan a QR code and see it decoded field by field,
+including OpenID4VP presentation requests, OpenID4VCI credential offers and JWTs. Pin any area of
+the screen above all windows as a reference.
+
+**Clipboard history.** A picker over the current app with search, a preview pane, pins, quick
+paste with ⌘1 to ⌘9, editing (⌘E) and transforms (⌘T): decode a JWT or SD-JWT with its
+disclosures, format or minify JSON, Base64 and URL encoding, strip tracking from links, change
+case, sort and dedupe lines. Copies from your iPhone arrive through Universal Clipboard and are kept
+too. Copies that password managers mark as concealed are never stored.
+
+**Drag shelf.** Shake the pointer while dragging files and a shelf appears; drop anything on it,
+switch apps, drag it all out again. Actions chain on the shelf: shrink images, PDFs and video,
+convert between JPEG, PNG, HEIC and WebP, remove location and camera metadata, zip, unzip and
+rename, read text or QR codes from images, checksums, copy as paths or Markdown links, and send by
+AirDrop or any share service. The shelf is a folder in iCloud Drive, so your other Mac sees the same
+items.
+
+**Selected text.** Select text anywhere and a small bar offers copy, search or open, and the
+transforms that fit the selection. ⇧-click replaces the selection where the app allows it.
+
+**Shrink copied images.** Screenshots you copy are re-encoded before you paste: a lossless
+256-colour PNG when the image allows it, otherwise the smaller of a palette PNG and a JPEG
+(photos always JPEG). A typical text screenshot loses about half its size. The last ten originals
+stay on your Mac and one menu item restores the latest.
+
+**Mic mute, Keep Awake, colour picker.** ⌃⌥M mutes the microphone in every app, including a headset
+connected while muted, and the menu-bar badge turns red. Keep Awake blocks idle sleep for a chosen
+time, display included or not. The colour picker copies any pixel as HEX, `rgb()`, `hsl()` or a
+SwiftUI `Color`, converted to sRGB first.
+
+**Settings.** One window, drawn as the controls page of a 90s handheld manual: every shortcut is
+numbered on a keyboard drawing and can be rebound by clicking its key cell. Settings and
+shortcuts sync between your Macs through iCloud Drive, per setting, so changes on two Macs do not
+overwrite each other.
+
+<p align="center">
+  <img src="docs/media/shelf.png" alt="Drag shelf with actions" width="49%">
+  <img src="docs/media/qr-panel.png" alt="A scanned OpenID4VP request, decoded" width="49%">
+</p>
+
+## Default shortcuts
+
+All of these can be changed in **Settings › Shortcuts**.
+
+| Shortcut | Action | Module |
+|---|---|---|
+| ⌥⌘H / ⌥⌘L | Left / right half (again: two thirds, one third) | Window shortcuts |
+| ⌥⌘J / ⌥⌘K | First / last third | Window shortcuts |
+| ⌥⌘C / ⌥⌘M | Almost maximize / maximize | Window shortcuts |
+| ⌥⌘T / ⌥⌘X | Tidy all windows / tile the front four | Window shortcuts |
+| ⌃⌥⌘← / ⌃⌥⌘→ | Move to previous / next display | Window shortcuts |
+| ⇧⌘3 / ⇧⌘4 / ⇧⌘5 | Capture screen / area / toolbar | Screenshots |
+| ⇧⌘1 / ⇧⌘2 | Copy text from screen / scan QR code | Text and QR |
+| ⌃⌥P | Pin an area to the screen | Text and QR |
+| ⇧⌘V | Clipboard history | Clipboard history |
+| ⌃⌥D | Show or hide the shelf | Drag shelf |
+| ⌃⌥A | Actions on the selected text | Selection actions |
+| ⌃⌥M | Mute or unmute the microphone | Mic mute |
+| Hold ⌘ | Cheat sheet | Cheat sheet |
+
+## Privacy and security
+
+- **Clipboard history never leaves your Mac.** It is stored in
+  `~/Library/Application Support/Super App/Clipboard`, encrypted with AES-GCM under a key that is
+  created once and kept in this Mac's login Keychain. It is not synced, and its contents never
+  appear in the log, which records counts and sizes only.
+- **Password-manager copies are skipped.** Anything marked concealed, transient or auto-generated
+  (the `org.nspasteboard` conventions) is not stored, shrunk or shown.
+- **Selected text is read through Accessibility**, never by copying. Secure text fields are skipped.
+  The ⌃⌥A shortcut falls back to a copy for apps that hide their selection, and puts your clipboard
+  back afterwards.
+- **iCloud Drive carries two things:** `settings.json` (switches, shortcuts, small preferences) and
+  the shelf folder. Only what you drop on the shelf goes there. Large drops ask first.
+- **The only network call** is the daily update check against this repository's releases. It never
+  downloads or installs anything by itself.
+- **It is not sandboxed and uses a private framework.** Gestures need `MultitouchSupport`, and global
+  shortcuts, event posting and window control need Accessibility. That is why Super App ships as a
+  Developer ID signed, hardened-runtime, notarized download and not through the App Store.
+
+Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
+
+## Where things live
+
+| What | Where |
+|---|---|
+| Settings | `defaults read com.mhrsntrk.superapp` |
+| Clipboard history (encrypted) | `~/Library/Application Support/Super App/Clipboard/` |
+| Originals of shrunk images (last 10) | `~/Library/Application Support/Super App/Originals/` |
+| Synced settings | `iCloud Drive/Super App/settings.json` |
+| Shelf | `iCloud Drive/Super App/Shelf/`, or `~/Library/Application Support/Super App/Shelf/` when kept on this Mac |
+| Log (rotated at 1 MB) | `~/Library/Logs/SuperApp.log` |
+| History key | Keychain item "Super App clipboard history" |
+
+To remove everything: quit the app, delete it and the folders above, delete the Keychain item, and
+run `defaults delete com.mhrsntrk.superapp`.
+
+## Command-line flags
+
+The app binary is `Super App.app/Contents/MacOS/SuperApp`.
+
+| Flag | What it does |
+|---|---|
+| `--run-tests` | Runs the test suite headless and exits non-zero on any failure. Never touches your clipboard, shelf, settings or iCloud Drive. |
+| `--dry-run` | Starts in dry run for this launch only. |
+| `--selftest` | Logs window maths, capture rules, transforms, QR decoding and a Keep Awake cycle. |
+| `--test-mic` | Mutes the current microphone for about a second and checks it comes back. |
+| `--test-shelf <dir>` | Runs every shelf action in a temporary folder and renders the shelf. |
+| `--render-settings <dir>` | Renders every settings page in light and dark to PNG. |
+| `--render-panels <dir>` | Renders the clipboard picker, QR panel and HUD. |
+| `--open-settings` | Opens the settings window at launch. |
+
+## Building from source
+
+No Xcode project and no dependencies: one `swiftc` call over `Sources/`.
+
+```sh
+./build.sh                  # build/Super App.app, signed ad-hoc
+./build.sh install          # and copy it to ~/Applications
+"build/Super App.app/Contents/MacOS/SuperApp" --run-tests
+```
+
+CI builds the same way and runs the tests on every push. An ad-hoc build works on your own Mac;
+Accessibility has to be granted again whenever the signature changes, so sign with a stable
+identity if you rebuild often. Copy `.env.notary.example` to `.env.notary` (gitignored) and set
+`SIGN_ID` for that.
+
+Releases are made with `./release.sh`, which signs with Developer ID, notarizes and staples the app
+and a DMG with a custom install window, and publishes it as a GitHub release. It reads the signing
+identity and an App Store Connect API key from `.env.notary`.
+
+## Project status
+
+Young, and honest about it.
+
+- **Tested in code:** transforms and decoders, clipboard capture rules, image shrinking, settings
+  sync merging between two simulated Macs, window maths, the gesture recogniser against synthetic
+  touch frames, every shelf action, mic bookkeeping and layout matching. 55 checks, run in CI.
+- **Built but not yet in daily use:** gestures with real fingers, the Magic Mouse, edge snapping,
+  layout restores when docking, the selection bar in every app, and the shelf syncing to a second
+  Mac. Expect rough edges there, and please open an issue when you find one.
+- **Fragile by nature:** `MultitouchSupport` is private, so a macOS release can break gestures.
+
+Ideas and what is next are in [IDEAS.md](IDEAS.md). Issues and pull requests are welcome; see
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Non-goals
+
+No App Store version: the sandbox rules out gestures and window control. No account, no server, no
+analytics. No clipboard sync through anyone's cloud. Not a full CleanShot or BetterTouchTool clone:
+the point is the everyday part, small enough to read in an afternoon.
+
+## Using an agent
+
+[`AGENTS.md`](AGENTS.md) (also readable as `CLAUDE.md`) carries the build and test commands, the
+rules that are not style preferences, and the traps this repository has already hit.
+
+## Design
+
+The product brief is [PRODUCT.md](PRODUCT.md) and the visual system is [DESIGN.md](DESIGN.md): the
+settings window, panels and icons follow one "handheld manual" language, with paper, ink and a
+single red for marks.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+## Third-party
+
+None bundled. Super App links only Apple frameworks, plus the private `MultitouchSupport`. Optional
+tools it calls when present: `cwebp` (WebP conversion on the shelf) and, for releases only,
+[`dmgbuild`](https://github.com/dmgbuild/dmgbuild) (MIT) to lay out the install window.
