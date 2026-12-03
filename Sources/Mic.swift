@@ -7,39 +7,63 @@
 import AppKit
 import CoreAudio
 
+/// Which devices Super App muted and how, so every one of them can be restored.
+/// Value: saved input volume, or `hardwareMute` when the device's own mute switch was used.
+struct MicBook: Codable {
+    static let hardwareMute: Float = -1
+    var entries: [String: Float] = [:]
+
+    mutating func recordMuted(uid: String, savedVolume: Float?) {
+        if entries[uid] == nil { entries[uid] = savedVolume ?? Self.hardwareMute }
+    }
+}
+
 final class Mic {
     static let shared = Mic()
 
-    /// What the user asked for. The device state follows this.
+    /// True only while mute is actually in effect (set after a successful apply).
     private(set) var wantMuted = false
     var onChange: (() -> Void)?
 
     private let system = AudioObjectID(kAudioObjectSystemObject)
 
+    private var book: MicBook {
+        get { (defaults.data(forKey: "Mic.book")).flatMap { try? JSONDecoder().decode(MicBook.self, from: $0) } ?? MicBook() }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "Mic.book") }
+    }
+
     init() {
-        restoreAfterCrash()
+        restoreAll(reason: "restored after an unclean exit", onlyIfFlagged: true)
         var addr = address(kAudioHardwarePropertyDefaultInputDevice, kAudioObjectPropertyScopeGlobal)
         AudioObjectAddPropertyListenerBlock(system, &addr, .main) { [weak self] _, _ in
             guard let self else { return }
-            log("mic: input device is now \(self.deviceName(self.device) ?? "?")")
-            if self.wantMuted { self.apply(true) }
+            log("mic: input device changed")
+            if self.wantMuted { _ = self.muteCurrent() }
+            else if !self.book.entries.isEmpty { self.restoreAll(reason: "restored a device that came back", onlyIfFlagged: false) }
             self.onChange?()
         }
     }
 
     // MARK: Public
 
-    func toggle() { set(!isMuted) }
+    /// Toggles from what the user asked for, not the device state, so a failed mute never sticks.
+    func toggle() { set(!wantMuted) }
 
     func set(_ mute: Bool) {
-        wantMuted = mute
-        let ok = apply(mute)
-        defaults.set(mute, forKey: "Mic.muted")
         let name = deviceName(device) ?? "microphone"
-        log("mic: \(mute ? "muted" : "unmuted") \(name)\(ok ? "" : " (FAILED)")")
-        HUD.show(ok ? (mute ? "Microphone Muted" : "Microphone On") : "Could Not Change Microphone",
-                 symbol: mute ? "mic.slash.fill" : "mic.fill", tint: mute && ok ? .systemRed : nil,
-                 detail: name)
+        let ok: Bool
+        if mute {
+            ok = muteCurrent()
+            if ok { wantMuted = true; defaults.set(true, forKey: "Mic.muted") }
+        } else {
+            ok = restoreAll(reason: "unmuted", onlyIfFlagged: false)
+            wantMuted = false
+            defaults.set(false, forKey: "Mic.muted")
+        }
+        log("mic: \(mute ? "mute" : "unmute") \(ok ? "ok" : "FAILED")")
+        HUD.show(ok ? (mute ? "Microphone Muted" : "Microphone On") : (mute ? "Could Not Mute" : "Could Not Unmute"),
+                 symbol: mute && ok ? "mic.slash.fill" : "mic.fill", tint: mute && ok ? .systemRed : (ok ? nil : .systemOrange),
+                 detail: ok ? name : "\(name) has no mute or volume control")
         onChange?()
     }
 
@@ -67,36 +91,44 @@ final class Mic {
         return "\(deviceName(d) ?? "Unknown input") · \(how)"
     }
 
-    /// Unmute on quit, so the mic is never left silently muted.
-    func releaseOnQuit() { if wantMuted { apply(false); defaults.set(false, forKey: "Mic.muted") } }
+    /// Unmute everything Super App muted, so no mic is ever left silent after quitting.
+    func releaseOnQuit() { if wantMuted || !book.entries.isEmpty { restoreAll(reason: "unmuted on quit", onlyIfFlagged: false) } }
 
     // MARK: Device control
 
-    @discardableResult
-    private func apply(_ mute: Bool) -> Bool {
+    /// Mutes the current default input and records how, by device UID.
+    private func muteCurrent() -> Bool {
         let d = device
-        guard d != 0 else { return false }
+        guard d != 0, let uid = deviceUID(d) else { return false }
         if settable(d, kAudioDevicePropertyMute) {
-            return setUInt(d, kAudioDevicePropertyMute, mute ? 1 : 0)
+            guard setUInt(d, kAudioDevicePropertyMute, 1) else { return false }
+            var b = book; b.recordMuted(uid: uid, savedVolume: nil); book = b
+            return true
         }
-        guard volumeSettable(d), let uid = deviceUID(d) else { return false }
-        let key = "Mic.savedVolume.\(uid)"
-        if mute {
-            if let v = volume(d), v > 0 { defaults.set(Double(v), forKey: key) }
-            return setVolume(d, 0)
-        } else {
-            let v = Float32(defaults.object(forKey: key) as? Double ?? 0.75)
-            defaults.removeObject(forKey: key)
-            return setVolume(d, v)
-        }
+        guard volumeSettable(d) else { return false }
+        let current = volume(d) ?? 0
+        var b = book; b.recordMuted(uid: uid, savedVolume: current > 0 ? current : nil); book = b
+        return setVolume(d, 0)
     }
 
-    /// If the app died while muted, put the mic back.
-    private func restoreAfterCrash() {
-        guard defaults.bool(forKey: "Mic.muted") else { return }
-        apply(false)
-        defaults.set(false, forKey: "Mic.muted")
-        log("mic: restored after an unclean exit")
+    /// Restores every device in the book that is present now; absent ones stay booked until they return.
+    @discardableResult
+    private func restoreAll(reason: String, onlyIfFlagged: Bool) -> Bool {
+        if onlyIfFlagged && !defaults.bool(forKey: "Mic.muted") && book.entries.isEmpty { return true }
+        var b = book
+        var allOK = true
+        for (uid, saved) in b.entries {
+            guard let d = deviceID(forUID: uid) else { continue }
+            let ok: Bool
+            if saved == MicBook.hardwareMute { ok = setUInt(d, kAudioDevicePropertyMute, 0) }
+            else if saved > 0 { ok = setVolume(d, saved) }
+            else { ok = true }   // no saved level: leave the volume alone rather than invent one
+            if ok { b.entries[uid] = nil } else { allOK = false }
+        }
+        book = b
+        if onlyIfFlagged { defaults.set(false, forKey: "Mic.muted") }
+        log("mic: \(reason)\(b.entries.isEmpty ? "" : ", \(b.entries.count) device(s) still away")")
+        return allOK
     }
 
     // MARK: CoreAudio helpers
@@ -104,6 +136,15 @@ final class Mic {
     private func address(_ sel: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioDevicePropertyScopeInput,
                          _ element: AudioObjectPropertyElement = kAudioObjectPropertyElementMain) -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(mSelector: sel, mScope: scope, mElement: element)
+    }
+
+    private func deviceID(forUID uid: String) -> AudioDeviceID? {
+        var addr = address(kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr else { return nil }
+        var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &ids) == noErr else { return nil }
+        return ids.first { deviceUID($0) == uid }
     }
 
     private func settable(_ d: AudioDeviceID, _ sel: AudioObjectPropertySelector, element: UInt32 = kAudioObjectPropertyElementMain) -> Bool {
@@ -132,7 +173,7 @@ final class Mic {
         volumeElements.contains { settable(d, kAudioDevicePropertyVolumeScalar, element: $0) }
     }
 
-    private func volume(_ d: AudioDeviceID) -> Float32? {
+    func volume(_ d: AudioDeviceID) -> Float32? {
         for e in volumeElements {
             var addr = address(kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyScopeInput, e)
             guard AudioObjectHasProperty(d, &addr) else { continue }
@@ -160,7 +201,7 @@ final class Mic {
     }
 
     func deviceName(_ d: AudioDeviceID) -> String? { string(d, kAudioObjectPropertyName) }
-    private func deviceUID(_ d: AudioDeviceID) -> String? { string(d, kAudioDevicePropertyDeviceUID) }
+    func deviceUID(_ d: AudioDeviceID) -> String? { string(d, kAudioDevicePropertyDeviceUID) }
 }
 
 // MARK: - HUD
@@ -170,6 +211,7 @@ final class Mic {
 enum HUD {
     private static var panel: NSPanel?
     private static var hide: DispatchWorkItem?
+    private static var generation = 0
 
     static func show(_ text: String, symbol: String, tint: NSColor? = nil, detail: String? = nil) {
         let p = panel ?? make()
@@ -197,7 +239,7 @@ enum HUD {
         let fit = row.fittingSize
         let size = NSSize(width: ceil(fit.width) + 8, height: ceil(fit.height))
         let m = NSEvent.mouseLocation
-        let s = NSScreen.screens.first { NSMouseInRect(m, $0.frame, false) } ?? NSScreen.main!
+        guard let s = NSScreen.screens.first(where: { NSMouseInRect(m, $0.frame, false) }) ?? NSScreen.main ?? NSScreen.screens.first else { return }
         p.setFrame(NSRect(x: s.frame.midX - size.width / 2, y: s.visibleFrame.minY + 90, width: size.width, height: size.height), display: true)
         card.needsDisplay = true
         p.setAccessibilityLabel(([text, detail].compactMap { $0 }).joined(separator: ", "))
@@ -205,10 +247,14 @@ enum HUD {
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
 
         hide?.cancel()
+        generation += 1
+        let gen = generation
         p.alphaValue = 1
         p.orderFrontRegardless()
         let w = DispatchWorkItem {
-            NSAnimationContext.runAnimationGroup({ $0.duration = 0.3; p.animator().alphaValue = 0 }, completionHandler: { p.orderOut(nil) })
+            // A newer HUD shown during the fade must not be hidden by this one's completion.
+            NSAnimationContext.runAnimationGroup({ $0.duration = 0.3; p.animator().alphaValue = 0 },
+                                                 completionHandler: { if gen == generation { p.orderOut(nil) } })
         }
         hide = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: w)
