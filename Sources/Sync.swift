@@ -1,11 +1,22 @@
 // Settings sync between Macs through a JSON file in iCloud Drive.
-// Synced: feature toggles, rebound shortcuts, colour format, Keep Awake display option.
+// Synced: feature toggles, rebound shortcuts and gestures, small preferences.
 // Never synced: clipboard contents, layouts, dry run, pause, logs.
+//
+// Format v2: every key carries its own timestamp and device, so two Macs changing different
+// settings both keep their change. Deleting a key (back to default) writes a tombstone. A key
+// missing from the file is never treated as deleted, and a Mac with no local changes never
+// seeds the file, so a fresh or stale Mac cannot wipe the other one.
 
 import AppKit
 
 final class SettingsSync {
     static let shared = SettingsSync()
+
+    struct Entry: Equatable {
+        var v: String?          // nil = tombstone (reset to default)
+        var t: Double           // when this value was set; 0 = never changed on that Mac
+        var d: String           // device that set it
+    }
 
     let folder = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs/Super App", isDirectory: true)
@@ -15,8 +26,16 @@ final class SettingsSync {
         get { defaults.object(forKey: "Sync.enabled") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "Sync.enabled"); start() }
     }
-    var iCloudDriveAvailable: Bool {
-        FileManager.default.fileExists(atPath: folder.deletingLastPathComponent().path)
+    /// Checked in the background (touching iCloud Drive can block); assumed available until known.
+    private(set) var iCloudDriveAvailable = true
+
+    private func refreshAvailability(then: @escaping () -> Void) {
+        let root = folder.deletingLastPathComponent(), f = folder
+        io.async { [weak self] in
+            let ok = FileManager.default.fileExists(atPath: root.path)
+            if ok { try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true) }
+            DispatchQueue.main.async { self?.iCloudDriveAvailable = ok; then() }
+        }
     }
 
     private(set) var lastSynced: Date? { get { defaults.object(forKey: "Sync.last") as? Date } set { defaults.set(newValue, forKey: "Sync.last") } }
@@ -24,35 +43,112 @@ final class SettingsSync {
     private(set) var lastError: String?
     var onApply: (() -> Void)?
 
+    /// When each synced key last changed on this Mac (tombstones included).
+    private var meta: [String: Double] {
+        get { defaults.dictionary(forKey: "Sync.meta") as? [String: Double] ?? [:] }
+        set { defaults.set(newValue, forKey: "Sync.meta") }
+    }
+
     private var timer: Timer?
     private var pushWork: DispatchWorkItem?
     private var applying = false
     private var lastSnapshot: [String: String] = [:]
-    private let device = Host.current().localizedName ?? "This Mac"
+    private let io = DispatchQueue(label: "superapp.sync", qos: .utility)
+    let device = Host.current().localizedName ?? "This Mac"
 
-    /// UserDefaults keys that travel, by prefix or exact name.
-    private func isSynced(_ key: String) -> Bool {
-        key.hasPrefix("Module.") || key.hasPrefix("Hotkey.") || key.hasPrefix("Gesture.") || key.hasPrefix("CheatSheet.") || ["Color.format", "KeepAwake.display", "Layouts.autoRemember", "Selection.trigger", "Shelf.iCloud"].contains(key)
+    func isSynced(_ key: String) -> Bool {
+        key.hasPrefix("Module.") || key.hasPrefix("Hotkey.") || key.hasPrefix("Gesture.") || key.hasPrefix("CheatSheet.") ||
+            ["Color.format", "KeepAwake.display", "Layouts.autoRemember", "Selection.trigger", "Shelf.iCloud", "Updates.check"].contains(key)
     }
 
-    private func snapshot() -> [String: String] {
+    func snapshot() -> [String: String] {
         var out: [String: String] = [:]
         for (k, v) in defaults.dictionaryRepresentation() where isSynced(k) {
-            if let b = v as? Bool { out[k] = b ? "bool:1" : "bool:0" } else if let s = v as? String { out[k] = "str:" + s }
+            if let b = v as? Bool { out[k] = b ? "bool:1" : "bool:0" }
+            else if let s = v as? String { out[k] = "str:" + s }
+            else if let d = v as? Double { out[k] = "dbl:\(d)" }
         }
         return out
     }
+
+    /// This Mac's view as entries: current values, plus tombstones for keys reset locally.
+    private func localEntries() -> [String: Entry] {
+        let snap = snapshot(), m = meta
+        var out: [String: Entry] = [:]
+        for (k, v) in snap { out[k] = Entry(v: v, t: m[k] ?? 0, d: device) }
+        for (k, t) in m where snap[k] == nil { out[k] = Entry(v: nil, t: t, d: device) }
+        return out
+    }
+
+    // MARK: Pure merge (tested by --run-tests)
+
+    /// Per key, the newer entry wins (ties: device name order, so both Macs agree).
+    /// Returns the merged document, what to change locally (nil value = remove), and whether to push.
+    static func merge(local: [String: Entry], remote: [String: Entry]) -> (merged: [String: Entry], applyLocally: [String: String?], needsPush: Bool) {
+        var merged = remote
+        var apply: [String: String?] = [:]
+        var push = false
+        for k in Set(local.keys).union(remote.keys) {
+            switch (local[k], remote[k]) {
+            case let (l?, r?):
+                let localWins = l.t > 0 && (l.t > r.t || (l.t == r.t && l.d > r.d))
+                if localWins {
+                    merged[k] = l
+                    if l.v != r.v { push = true }
+                } else {
+                    merged[k] = r
+                    if l.v != r.v { apply[k] = .some(r.v) }
+                }
+            case let (l?, nil):
+                // Missing remotely: never a deletion. Only share it if it was changed here.
+                if l.t > 0 { merged[k] = l; push = true }
+            case let (nil, r?):
+                merged[k] = r
+                if r.v != nil { apply[k] = .some(r.v) }
+            default: break
+            }
+        }
+        return (merged, apply, push)
+    }
+
+    /// Reads v2 (per-key) and v1 (one timestamp for everything) documents.
+    static func parse(_ doc: [String: Any]) -> [String: Entry]? {
+        if (doc["version"] as? Int) == 2, let vals = doc["values"] as? [String: [String: Any]] {
+            var out: [String: Entry] = [:]
+            for (k, e) in vals { out[k] = Entry(v: e["v"] as? String, t: e["t"] as? Double ?? 0, d: e["d"] as? String ?? "?") }
+            return out
+        }
+        if let at = doc["updatedAt"] as? Double, let vals = doc["values"] as? [String: String] {
+            let dev = doc["device"] as? String ?? "?"
+            return vals.mapValues { Entry(v: $0, t: at, d: dev) }
+        }
+        return nil
+    }
+
+    static func serialize(_ entries: [String: Entry]) -> [String: Any] {
+        var vals: [String: [String: Any]] = [:]
+        for (k, e) in entries {
+            var d: [String: Any] = ["t": e.t, "d": e.d]
+            if let v = e.v { d["v"] = v }
+            vals[k] = d
+        }
+        return ["version": 2, "values": vals]
+    }
+
+    // MARK: Running
 
     func start() {
         timer?.invalidate(); timer = nil
         NotificationCenter.default.removeObserver(self, name: UserDefaults.didChangeNotification, object: nil)
         guard isEnabled else { return }
-        guard iCloudDriveAvailable else { lastError = "iCloud Drive is off on this Mac"; return }
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         lastSnapshot = snapshot()
-        pull()
+        refreshAvailability { [weak self] in
+            guard let self else { return }
+            if self.iCloudDriveAvailable { self.syncNow() } else { self.lastError = "iCloud Drive is off on this Mac" }
+            ShelfStore.shared.relocateIfNeeded()
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(defaultsChanged), name: UserDefaults.didChangeNotification, object: nil)
-        timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in self?.pull() }
+        timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in self?.syncNow() }
         timer?.tolerance = 10
     }
 
@@ -60,51 +156,91 @@ final class SettingsSync {
         guard !applying else { return }
         let now = snapshot()
         guard now != lastSnapshot else { return }
+        // Stamp each changed or removed key with the time of the change.
+        var m = meta
+        let t = Date().timeIntervalSince1970
+        for k in Set(now.keys).union(lastSnapshot.keys) where now[k] != lastSnapshot[k] { m[k] = t }
+        meta = m
         lastSnapshot = now
         pushWork?.cancel()
-        let w = DispatchWorkItem { [weak self] in self?.push() }
+        let w = DispatchWorkItem { [weak self] in self?.syncNow() }
         pushWork = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: w)
     }
 
-    func syncNow() { push(); pull() }
+    /// Read the file off the main thread, merge, apply on main, write back if this Mac had newer keys.
+    func syncNow() {
+        guard isEnabled, iCloudDriveAvailable else { return }
+        let local = localEntries()
+        let url = fileURL
+        let me = device
+        io.async { [weak self] in
+            guard let self else { return }
+            try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+            let status = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus
+            let placeholder = FileManager.default.fileExists(atPath: url.deletingLastPathComponent()
+                .appendingPathComponent(".\(url.lastPathComponent).icloud").path)
+            let exists = FileManager.default.fileExists(atPath: url.path)
+            // Still downloading from iCloud: wait rather than act on a missing file.
+            if placeholder || (exists && status == .notDownloaded) { return }
 
-    private func push() {
-        let doc: [String: Any] = ["updatedAt": Date().timeIntervalSince1970, "device": device, "values": lastSnapshot]
-        do {
-            let d = try JSONSerialization.data(withJSONObject: doc, options: [.prettyPrinted, .sortedKeys])
-            try d.write(to: fileURL, options: .atomic)
-            lastSynced = Date(); lastSource = device; lastError = nil
-            log("sync: pushed \(lastSnapshot.count) settings")
-        } catch { lastError = "Could not write to iCloud Drive"; log("sync: push failed \(error)") }
+            var remote: [String: Entry] = [:]
+            var remoteDevice: String?
+            if exists {
+                guard let d = try? Data(contentsOf: url), let doc = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                      let parsed = Self.parse(doc) else {
+                    DispatchQueue.main.async { self.lastError = "Could not read the iCloud settings file" }
+                    return
+                }
+                remote = parsed
+                remoteDevice = parsed.values.filter { $0.d != me }.max { $0.t < $1.t }?.d
+            }
+            let result = Self.merge(local: local, remote: remote)
+            DispatchQueue.main.async {
+                if !result.applyLocally.isEmpty { self.apply(result.applyLocally, from: remoteDevice ?? "another Mac") }
+                self.lastError = nil
+                if result.needsPush { self.write(result.merged) }
+                else if exists { self.lastSynced = Date(); if let r = remoteDevice { self.lastSource = r } }
+            }
+        }
     }
 
-    private func pull() {
-        // Ask iCloud to fetch the file if it is only a placeholder.
-        try? FileManager.default.startDownloadingUbiquitousItem(at: fileURL)
-        guard let d = try? Data(contentsOf: fileURL),
-              let doc = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-              let at = doc["updatedAt"] as? Double, let values = doc["values"] as? [String: String] else {
-            if lastSynced == nil, !FileManager.default.fileExists(atPath: fileURL.path) { push() }   // first Mac seeds the file
-            return
-        }
-        let updated = Date(timeIntervalSince1970: at), source = doc["device"] as? String ?? "?"
-        guard source != device, updated > (lastSynced ?? .distantPast) else { return }
+    private func apply(_ changes: [String: String?], from source: String) {
         applying = true
-        let current = snapshot()
-        // First sync on this Mac merges (keeps its own changes); later syncs mirror the file exactly.
-        let firstSync = lastSynced == nil
-        if !firstSync {
-            for k in Set(current.keys).subtracting(values.keys) { defaults.removeObject(forKey: k) }   // reset to default
+        var m = meta
+        for (k, v) in changes {
+            // `v` is the new value; nil means the key was reset to default on the other Mac.
+            if let s = v {
+                if s.hasPrefix("bool:") { defaults.set(s == "bool:1", forKey: k) }
+                else if s.hasPrefix("str:") { defaults.set(String(s.dropFirst(4)), forKey: k) }
+                else if s.hasPrefix("dbl:"), let d = Double(s.dropFirst(4)) { defaults.set(d, forKey: k) }
+            } else {
+                defaults.removeObject(forKey: k)
+            }
+            m[k] = nil   // the value now comes from the file; this Mac did not change it
         }
-        for (k, v) in values where current[k] != v {
-            if v.hasPrefix("bool:") { defaults.set(v == "bool:1", forKey: k) } else if v.hasPrefix("str:") { defaults.set(String(v.dropFirst(4)), forKey: k) }
-        }
+        meta = m
         applying = false
         lastSnapshot = snapshot()
-        lastSynced = updated; lastSource = source; lastError = nil
-        log("sync: applied \(values.count) settings from \(source)\(firstSync ? " (merged)" : "")")
-        if firstSync { push() }
+        lastSynced = Date(); lastSource = source
+        log("sync: applied \(changes.count) setting(s) from another Mac")
         onApply?()
+    }
+
+    private func write(_ entries: [String: Entry]) {
+        let doc = Self.serialize(entries)
+        let url = fileURL
+        io.async { [weak self] in
+            do {
+                let d = try JSONSerialization.data(withJSONObject: doc, options: [.prettyPrinted, .sortedKeys])
+                try d.write(to: url, options: .atomic)
+                DispatchQueue.main.async {
+                    self?.lastSynced = Date(); self?.lastSource = self?.device; self?.lastError = nil
+                    log("sync: wrote \(entries.count) setting(s)")
+                }
+            } catch {
+                DispatchQueue.main.async { self?.lastError = "Could not write to iCloud Drive"; log("sync: write failed") }
+            }
+        }
     }
 }
