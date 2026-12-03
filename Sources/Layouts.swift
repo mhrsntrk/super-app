@@ -24,6 +24,9 @@ final class Layouts {
     private var snapshotTimer: Timer?
     private var settleWork: DispatchWorkItem?
     private var lastKey = ""
+    /// Automatic snapshots wait this long after any display change, so a flicker can't save a scrambled layout.
+    private var lastScreenChange = Date.distantPast
+    static let quietPeriod: TimeInterval = 300
 
     var autoRemember: Bool {
         get { defaults.object(forKey: "Layouts.autoRemember") as? Bool ?? true }
@@ -39,10 +42,12 @@ final class Layouts {
                                                object: nil, queue: .main) { [weak self] _ in self?.screensChanged() }
     }
 
-    /// Display setup identity: names and sizes, order-independent.
-    var currentKey: String {
-        NSScreen.screens.map { "\($0.localizedName) \(Int($0.frame.width))x\(Int($0.frame.height))" }.sorted().joined(separator: " + ")
+    /// Display setup identity: each display's name, size and position (so a rearranged setup is a different setup).
+    static func key(for screens: [(name: String, frame: CGRect)]) -> String {
+        screens.map { "\($0.name) \(Int($0.frame.width))x\(Int($0.frame.height))@\(Int($0.frame.minX)),\(Int($0.frame.minY))" }
+            .sorted().joined(separator: " + ")
     }
+    var currentKey: String { Self.key(for: NSScreen.screens.map { ($0.localizedName, $0.frame) }) }
 
     var currentLayout: SavedLayout? { store[currentKey] }
     var allSetups: [(String, SavedLayout)] { store.sorted { $0.key < $1.key }.map { ($0.key, $0.value) } }
@@ -57,36 +62,51 @@ final class Layouts {
     // MARK: Save
 
     func save(pinned: Bool) {
-        let windows = capture()
-        guard !windows.isEmpty else { return log("layouts: nothing to save") }
+        let fresh = capture()
+        guard !fresh.isEmpty else { return log("layouts: nothing to save") }
+        // Keep windows of apps that are quit or hidden right now; replace the rest.
+        let liveApps = Set(fresh.map(\.bundleID))
+        let kept = (store[currentKey]?.windows ?? []).filter { !liveApps.contains($0.bundleID) }
+        let windows = fresh + kept
         store[currentKey] = SavedLayout(windows: windows, savedAt: Date(), pinned: pinned)
         persist()
-        log("layouts: \(pinned ? "saved" : "remembered") \(windows.count) windows for \(currentKey)")
+        log("layouts: \(pinned ? "saved" : "remembered") \(windows.count) windows")
         if pinned { HUD.show("Layout Saved", symbol: "rectangle.3.group", detail: "\(windows.count) windows · \(shortName(currentKey))") }
     }
 
     private func autoSnapshot() {
-        guard active(.layouts), autoRemember, currentKey == lastKey, store[currentKey]?.pinned != true else { return }
+        guard active(.layouts), autoRemember, currentKey == lastKey, store[currentKey]?.pinned != true,
+              Date().timeIntervalSince(lastScreenChange) > Self.quietPeriod else { return }
         save(pinned: false)
     }
 
     func forget(_ key: String) { store[key] = nil; persist() }
+
+    private func windows(of app: NSRunningApplication) -> [AXUIElement] {
+        let ax = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(ax, axTimeout)
+        var v: CFTypeRef?
+        AXUIElementCopyAttributeValue(ax, kAXWindowsAttribute as CFString, &v)
+        return (v as? [AXUIElement]) ?? []
+    }
+
+    private func title(_ w: AXUIElement) -> String {
+        var t: CFTypeRef?
+        AXUIElementCopyAttributeValue(w, kAXTitleAttribute as CFString, &t)
+        return t as? String ?? ""
+    }
 
     private func capture() -> [SavedWindow] {
         guard AXIsProcessTrusted() else { return [] }
         var out: [SavedWindow] = []
         for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular && !app.isHidden {
             guard let bid = app.bundleIdentifier, bid != Bundle.main.bundleIdentifier else { continue }
-            let ax = AXUIElementCreateApplication(app.processIdentifier)
-            var v: CFTypeRef?
-            AXUIElementCopyAttributeValue(ax, kAXWindowsAttribute as CFString, &v)
-            for (i, w) in ((v as? [AXUIElement]) ?? []).enumerated() {
-                var sub: CFTypeRef?, min: CFTypeRef?, title: CFTypeRef?
+            for (i, w) in windows(of: app).enumerated() {
+                var sub: CFTypeRef?, min: CFTypeRef?
                 AXUIElementCopyAttributeValue(w, kAXSubroleAttribute as CFString, &sub)
                 AXUIElementCopyAttributeValue(w, kAXMinimizedAttribute as CFString, &min)
-                AXUIElementCopyAttributeValue(w, kAXTitleAttribute as CFString, &title)
                 guard (sub as? String) == kAXStandardWindowSubrole, (min as? Bool) != true, let f = frame(of: w) else { continue }
-                out.append(SavedWindow(bundleID: bid, title: title as? String ?? "", index: i, frame: f))
+                out.append(SavedWindow(bundleID: bid, title: title(w), index: i, frame: f))
             }
         }
         return out
@@ -95,45 +115,51 @@ final class Layouts {
     // MARK: Restore
 
     private func screensChanged() {
+        lastScreenChange = Date()
         settleWork?.cancel()
         let w = DispatchWorkItem { [weak self] in
             guard let self else { return }
             let key = self.currentKey
-            guard key != self.lastKey else { return }
-            log("layouts: display setup is now \(key)")
+            let changed = key != self.lastKey
             self.lastKey = key
+            log("layouts: display setup \(changed ? "changed" : "flickered")")
+            // Restore on a new setup, and also after a flicker back to the same one (macOS has moved windows).
             if active(.layouts), self.store[key] != nil { self.restore() }
         }
         settleWork = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: w)   // let macOS finish moving windows first
     }
 
+    /// Pure: assigns saved windows (by index in `saved`) to live windows (by index in `liveTitles`).
+    /// Titles first, then the saved position, then any free window; each live window is used once.
+    static func match(saved: [SavedWindow], liveTitles: [String]) -> [Int: Int] {
+        var used = Set<Int>(), out: [Int: Int] = [:]
+        for (si, s) in saved.enumerated() where !s.title.isEmpty {
+            if let li = liveTitles.indices.first(where: { !used.contains($0) && liveTitles[$0] == s.title }) { out[si] = li; used.insert(li) }
+        }
+        for (si, s) in saved.enumerated() where out[si] == nil {
+            let li = (liveTitles.indices.contains(s.index) && !used.contains(s.index)) ? s.index
+                : liveTitles.indices.first { !used.contains($0) }
+            if let li { out[si] = li; used.insert(li) }
+        }
+        return out
+    }
+
     func restore() {
-        guard let layout = store[currentKey] else { return log("layouts: none saved for \(currentKey)") }
+        guard let layout = store[currentKey] else { return log("layouts: none saved for this setup") }
         guard AXIsProcessTrusted() else { return log("layouts: Accessibility not granted") }
         var moved = 0
         for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
             guard let bid = app.bundleIdentifier else { continue }
             let saved = layout.windows.filter { $0.bundleID == bid }
             guard !saved.isEmpty else { continue }
-            var v: CFTypeRef?
-            AXUIElementCopyAttributeValue(AXUIElementCreateApplication(app.processIdentifier), kAXWindowsAttribute as CFString, &v)
-            let live = (v as? [AXUIElement]) ?? []
-            var used = Set<Int>()
-            for s in saved {
-                let byTitle = live.indices.first { i in
-                    !used.contains(i) && !s.title.isEmpty && {
-                        var t: CFTypeRef?; AXUIElementCopyAttributeValue(live[i], kAXTitleAttribute as CFString, &t)
-                        return (t as? String) == s.title
-                    }()
-                }
-                guard let i = byTitle ?? (live.indices.contains(s.index) && !used.contains(s.index) ? s.index : nil) else { continue }
-                used.insert(i)
-                if !isDryRun { setFrame(live[i], s.frame) }
+            let live = windows(of: app)
+            for (si, li) in Self.match(saved: saved, liveTitles: live.map(title)) {
+                if !isDryRun { setFrame(live[li], saved[si].frame) }
                 moved += 1
             }
         }
-        log("\(isDryRun ? "[dry] " : "")layouts: restored \(moved) of \(layout.windows.count) windows for \(currentKey)")
+        log("\(isDryRun ? "[dry] " : "")layouts: restored \(moved) of \(layout.windows.count) windows")
         HUD.show(isDryRun ? "Layout Restore (Dry Run)" : "Layout Restored", symbol: "rectangle.3.group",
                  detail: "\(moved) windows · \(shortName(currentKey))")
     }
