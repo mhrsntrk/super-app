@@ -102,32 +102,39 @@ final class SelectionBar {
     private func copyFallback(at point: NSPoint) {
         guard AXIsProcessTrusted() else { return }
         let pb = NSPasteboard.general
-        // Save the clipboard, ⌘C, read, then put the clipboard back.
-        let saved = (pb.pasteboardItems ?? []).map { item -> [(NSPasteboard.PasteboardType, Data)] in
-            item.types.compactMap { t in item.data(forType: t).map { (t, $0) } }
-        }
+        // Save only common types: cheap to read, and enough to give the user back their clipboard.
+        let keep: [NSPasteboard.PasteboardType] = [.string, .rtf, .html, .png, .tiff, .fileURL, .URL, .init("public.jpeg")]
+        let saved = (pb.pasteboardItems ?? []).map { item in keep.compactMap { t in item.data(forType: t).map { (t, $0) } } }
         let before = pb.changeCount
+        Clipboard.shared.ignoreChanges(for: 2)   // neither the synthetic copy nor the restore goes to history
         let src = CGEventSource(stateID: .hidSystemState)
         for down in [true, false] {
             let e = CGEvent(keyboardEventSource: src, virtualKey: 8, keyDown: down)
             e?.flags = .maskCommand
             e?.post(tap: .cghidEventTap)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
-            let copied = pb.changeCount != before ? pb.string(forType: .string) : nil
+        // Wait for the copy to land (up to 1 s) instead of guessing a delay.
+        var waited = 0.0
+        func check() {
+            if pb.changeCount == before {
+                waited += 0.05
+                if waited < 1 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: check) } else { NSSound.beep() }
+                return   // nothing was copied: the user's clipboard was never touched
+            }
+            let copied = pb.string(forType: .string)
             pb.clearContents()
-            let items = saved.map { pairs -> NSPasteboardItem in
+            let items = saved.filter { !$0.isEmpty }.map { pairs -> NSPasteboardItem in
                 let it = NSPasteboardItem()
                 for (t, d) in pairs { it.setData(d, forType: t) }
                 return it
             }
             if !items.isEmpty { pb.writeObjects(items) }
-            pb.setData(Data(), forType: .init("org.nspasteboard.TransientType"))
             Clipboard.shared.markOwnChange(pb.changeCount)
             guard let text = copied, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   text.count <= SelectionBar.maxLength else { return NSSound.beep() }
-            self?.show(Selection(text: text, element: nil, replaceable: false), at: point)
+            show(Selection(text: text, element: nil, replaceable: false), at: point)
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: check)
     }
 
     // MARK: Bar
@@ -149,7 +156,7 @@ final class SelectionBar {
         panel = p
         p.contentView = host
         let size = host.frame.size
-        let screen = NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main!
+        guard let screen = screen(at: point) else { return }
         var origin = NSPoint(x: point.x - size.width / 2, y: point.y + 14)
         origin.x = min(max(origin.x, screen.visibleFrame.minX + 6), screen.visibleFrame.maxX - size.width - 6)
         if origin.y + size.height > screen.visibleFrame.maxY { origin.y = point.y - size.height - 14 }

@@ -156,17 +156,24 @@ enum ImageShrink {
     }
 
     /// True only if some pixel is actually transparent (screenshots carry an alpha channel but are opaque).
+    /// Scans at full resolution, row band by row band, and stops at the first transparent pixel.
     static func usesAlpha(_ img: CGImage) -> Bool {
         switch img.alphaInfo { case .none, .noneSkipFirst, .noneSkipLast: return false; default: break }
-        let maxSide = 512.0
-        let scale = min(1, maxSide / Double(max(img.width, img.height)))
-        let w = max(1, Int(Double(img.width) * scale)), h = max(1, Int(Double(img.height) * scale))
-        var px = [UInt8](repeating: 0, count: w * h * 4)
-        guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return true }
-        ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
-        var i = 3
-        while i < px.count { if px[i] < 250 { return true }; i += 4 }
+        let w = img.width, h = img.height, band = 256
+        var px = [UInt8](repeating: 0, count: w * band * 4)
+        var y = 0
+        while y < h {
+            let rows = min(band, h - y)
+            guard let ctx = CGContext(data: &px, width: w, height: rows, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return true }
+            ctx.clear(CGRect(x: 0, y: 0, width: w, height: rows))
+            // Draw so that image rows y..<y+rows land in this band.
+            ctx.draw(img, in: CGRect(x: 0, y: -(h - y - rows), width: w, height: h))
+            var i = 3
+            let end = w * rows * 4
+            while i < end { if px[i] < 255 { return true }; i += 4 }
+            y += rows
+        }
         return false
     }
 
@@ -203,8 +210,12 @@ enum ImageShrink {
                 if isDryRun { return log("[dry] shrink: image \(note)") }
                 keepOriginal(data)
                 pb.clearContents()
-                pb.setData(r.data, forType: NSPasteboard.PasteboardType(r.utType.identifier))
-                pb.setData(Data(), forType: ownType)
+                // JPEG for apps that take it; PNG and TIFF made on demand for apps that read only those.
+                let item = NSPasteboardItem()
+                item.setData(r.data, forType: NSPasteboard.PasteboardType(r.utType.identifier))
+                if r.utType == .jpeg { item.setDataProvider(LazyImageProvider.shared(for: r.data), forTypes: [.png, .tiff]) }
+                item.setData(Data(), forType: ownType)
+                pb.writeObjects([item])
                 Clipboard.shared.markOwnChange(pb.changeCount)
                 log("shrink: image \(note)")
                 HUD.show("Image Shrunk", symbol: "arrow.down.right.and.arrow.up.left", detail: note)
@@ -234,5 +245,20 @@ enum ImageShrink {
         pb.setData(Data(), forType: ownType)
         Clipboard.shared.markOwnChange(pb.changeCount)
         HUD.show("Original Restored", symbol: "photo", detail: size(data.count))
+    }
+}
+
+
+/// Supplies PNG or TIFF for a shrunk JPEG only if an app asks for them.
+final class LazyImageProvider: NSObject, NSPasteboardItemDataProvider {
+    private static var current: LazyImageProvider?
+    let jpeg: Data
+    init(_ jpeg: Data) { self.jpeg = jpeg }
+    static func shared(for jpeg: Data) -> LazyImageProvider { let p = LazyImageProvider(jpeg); current = p; return p }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+        guard let src = CGImageSourceCreateWithData(jpeg as CFData, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return }
+        let t: UTType = type == .tiff ? .tiff : .png
+        if let d = ImageShrink.encode(img, t, [:]) { item.setData(d, forType: type) }
     }
 }

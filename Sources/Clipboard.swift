@@ -63,12 +63,16 @@ func capture(from pb: NSPasteboard, app: String?) -> Captured? {
         let paths = urls.map(\.path)
         return Captured(item: ClipItem(kind: .files, text: paths.joined(separator: "\n"), files: paths, app: app))
     }
-    if types.contains(NSPasteboard.PasteboardType.png.rawValue) || types.contains(NSPasteboard.PasteboardType.tiff.rawValue),
-       !types.contains(NSPasteboard.PasteboardType.string.rawValue),
-       let img = NSImage(pasteboard: pb), let tiff = img.tiffRepresentation,
-       let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]),
-       png.count <= Clipboard.maxImageBytes {
-        return Captured(item: ClipItem(kind: .image, imageSize: CGSize(width: rep.pixelsWide, height: rep.pixelsHigh), app: app), png: png)
+    if types.contains(NSPasteboard.PasteboardType.png.rawValue) || types.contains(NSPasteboard.PasteboardType.tiff.rawValue)
+        || types.contains("public.jpeg"),
+       !types.contains(NSPasteboard.PasteboardType.string.rawValue) {
+        // Prefer the PNG as copied; otherwise convert once with ImageIO. Runs off the main thread.
+        let raw = pb.data(forType: .png) ?? pb.data(forType: .init("public.jpeg")) ?? pb.data(forType: .tiff)
+        guard let raw, raw.count <= Clipboard.maxImageBytes * 4, let src = CGImageSourceCreateWithData(raw as CFData, nil),
+              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        let png = (pb.data(forType: .png) != nil) ? raw : (ImageShrink.encode(img, .png, [:]) ?? raw)
+        guard png.count <= Clipboard.maxImageBytes else { return nil }
+        return Captured(item: ClipItem(kind: .image, imageSize: CGSize(width: img.width, height: img.height), app: app), png: png)
     }
     if let s = pb.string(forType: .string), !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         var rtf = pb.data(forType: .rtf)
@@ -91,17 +95,31 @@ final class Clipboard {
     private var lastChange = NSPasteboard.general.changeCount
     private var ownChange: Int?
     private var timer: Timer?
+    /// Changes inside this window are Super App's own (selection-bar ⌘C fallback) and are not recorded.
+    private var ignoreUntil = Date.distantPast
+    private let captureQueue = DispatchQueue(label: "superapp.clipboard.capture", qos: .userInitiated)
+    private let io = DispatchQueue(label: "superapp.clipboard.io", qos: .utility)
 
     let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Super App/Clipboard", isDirectory: true)
-    private var indexURL: URL { dir.appendingPathComponent("history.json") }
+    private var indexURL: URL { dir.appendingPathComponent("history.enc") }
+    private var legacyIndexURL: URL { dir.appendingPathComponent("history.json") }
 
     init() {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        if let d = try? Data(contentsOf: indexURL), let list = try? JSONDecoder().decode([ClipItem].self, from: d) {
+        if let d = try? Data(contentsOf: indexURL), let plain = Vault.open(d),
+           let list = try? JSONDecoder().decode([ClipItem].self, from: plain) {
             items = list
+        } else if let d = try? Data(contentsOf: legacyIndexURL), let list = try? JSONDecoder().decode([ClipItem].self, from: d) {
+            // Unencrypted history from before 1.6: encrypt it once, then remove the plain copy.
+            items = list
+            save()
+            io.async { [legacy = legacyIndexURL] in try? FileManager.default.removeItem(at: legacy) }
         }
     }
+
+    /// Selection-bar fallback: ignore the synthetic copy and its restore.
+    func ignoreChanges(for seconds: TimeInterval) { ignoreUntil = Date().addingTimeInterval(seconds) }
 
     /// One watcher feeds history and the image shrinker, so they never loop on each other.
     func sync() {
@@ -119,20 +137,27 @@ final class Clipboard {
         let c = pb.changeCount
         guard c != lastChange else { return }
         lastChange = c
-        if c == ownChange { return }
-        if active(.clipboard) {
-            let app = NSWorkspace.shared.frontmostApplication?.localizedName
-            if (pb.types ?? []).contains(.init(remoteClipboardType)) {
-                // Universal Clipboard data is fetched from the other device on first read: keep that off the main thread.
-                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                    let cap = capture(from: self?.pb ?? .general, app: app)
-                    DispatchQueue.main.async { if let cap { self?.add(cap) }; ImageShrink.handle(.general, change: c) }
+        if c == ownChange || Date() < ignoreUntil { return }
+        let app = NSWorkspace.shared.frontmostApplication?.localizedName
+        let at = Date()
+        let record = active(.clipboard)
+        // Reading can be slow (big images, Universal Clipboard fetching from the phone): never on main.
+        captureQueue.async { [weak self] in
+            guard let self else { return }
+            var cap = record ? capture(from: self.pb, app: app) : nil
+            if var c2 = cap, let png = c2.png {
+                let name = "\(c2.item.id.uuidString).png.enc"
+                if let sealed = Vault.seal(png), (try? sealed.write(to: self.dir.appendingPathComponent(name))) != nil {
+                    c2.item.imageFile = name
                 }
-                return
+                c2.png = nil
+                cap = c2.item.imageFile == nil ? nil : c2
             }
-            if let cap = capture(from: pb, app: app) { add(cap) }   // history keeps the original
+            DispatchQueue.main.async {
+                if var cap { cap.item.date = at; self.add(cap) }   // history keeps the original
+                ImageShrink.handle(self.pb, change: c)
+            }
         }
-        ImageShrink.handle(pb, change: c)
     }
 
     /// A change Super App made itself (shrunk image, restored original, paste-back).
@@ -140,16 +165,18 @@ final class Clipboard {
 
     func add(_ cap: Captured) {
         var item = cap.item
-        if let png = cap.png {
-            let name = "\(item.id.uuidString).png"
-            try? png.write(to: dir.appendingPathComponent(name))
+        if let png = cap.png, let sealed = Vault.seal(png) {   // items added directly (transforms, tests)
+            let name = "\(item.id.uuidString).png.enc"
+            try? sealed.write(to: dir.appendingPathComponent(name))
             item.imageFile = name
         }
         if let i = items.firstIndex(where: { $0.sameContent(as: item) && $0.kind != .image }) {
             item.pinned = items[i].pinned
             remove(at: i, deleteFile: true)
         }
-        items.insert(item, at: 0)
+        // A copy that finished reading late (Universal Clipboard) goes below anything copied after it.
+        let at = items.firstIndex { !$0.pinned && $0.date <= item.date } ?? items.count
+        items.insert(item, at: at)
         trim()
         save()
         log("clipboard: stored \(item.kind.rawValue) (\(item.text?.count ?? cap.png?.count ?? 0) \(item.kind == .image ? "bytes" : "chars"))")
@@ -207,7 +234,9 @@ final class Clipboard {
     }
 
     func image(for item: ClipItem) -> NSImage? {
-        item.imageFile.flatMap { NSImage(contentsOf: dir.appendingPathComponent($0)) }
+        guard let f = item.imageFile, let d = try? Data(contentsOf: dir.appendingPathComponent(f)) else { return nil }
+        if f.hasSuffix(".enc") { return Vault.open(d).flatMap(NSImage.init(data:)) }
+        return NSImage(data: d)   // stored before 1.6
     }
 
     /// Put an item back on the pasteboard and move it to the top.
@@ -231,9 +260,13 @@ final class Clipboard {
         }
     }
 
+    /// Encodes, encrypts and writes off the main thread.
     private func save() {
-        guard let d = try? JSONEncoder().encode(items) else { return }
-        try? d.write(to: indexURL, options: .atomic)
+        let snapshot = items, url = indexURL
+        io.async {
+            guard let d = try? JSONEncoder().encode(snapshot), let sealed = Vault.seal(d) else { return log("clipboard: could not save history") }
+            try? sealed.write(to: url, options: .atomic)
+        }
     }
 }
 
@@ -278,7 +311,7 @@ final class ClipboardPicker: NSObject, NSTableViewDataSource, NSTableViewDelegat
         l.color = InkNS.soft; l.border = InkNS.soft; l.radius = 2; l.tracking = 0.8
         return l
     }()
-    let previewText = NSTextView()
+    let previewText = EditorTextView()
     let previewScroll = NSScrollView()
     let previewImage = NSImageView()
     private(set) var rows: [ClipItem] = []
@@ -494,7 +527,7 @@ final class ClipboardPicker: NSObject, NSTableViewDataSource, NSTableViewDelegat
         search.stringValue = ""
         reload()
         let m = NSEvent.mouseLocation
-        let s = NSScreen.screens.first { NSMouseInRect(m, $0.frame, false) } ?? NSScreen.main!
+        guard let s = screen(at: m) else { return }
         let f = s.visibleFrame
         panel.setFrameOrigin(NSPoint(x: f.midX - panel.frame.width / 2, y: f.minY + f.height * 0.62 - panel.frame.height / 2))
         panel.makeKeyAndOrderFront(nil)
@@ -540,6 +573,8 @@ final class ClipboardPicker: NSObject, NSTableViewDataSource, NSTableViewDelegat
     // MARK: Edit mode
 
     private(set) var editingID: UUID?
+    /// Opened from "Edit Current Clipboard": saving also puts the text on the clipboard.
+    private var editingCurrent = false
     private let normalFooter = "↩ paste   ⇧↩ plain text   ⌘E edit   ⌘T transform   ⌘1–9 quick paste   ⌘P pin   ⌘⌫ delete   ⎋ close"
 
     /// ⌘E: edit the selected text item in the preview pane.
@@ -574,6 +609,10 @@ final class ClipboardPicker: NSObject, NSTableViewDataSource, NSTableViewDelegat
             if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { NSSound.beep() }
             else { updated = Clipboard.shared.updateText(id, text) }
         }
+        if editingCurrent, !andPaste, let updated {
+            Clipboard.shared.copy(updated, plainText: true)
+        }
+        editingCurrent = false
         keepSelection(id)
         panel.makeFirstResponder(search)
         if andPaste, let updated { commit(updated, plain: true) }
@@ -582,7 +621,9 @@ final class ClipboardPicker: NSObject, NSTableViewDataSource, NSTableViewDelegat
 
     /// Menu › Edit Current Clipboard: open the picker on the newest item, already editing.
     func showEditingNewest() {
+        guard active(.clipboard) else { return }
         show()
+        editingCurrent = true
         guard let newest = rows.indices.max(by: { rows[$0].date < rows[$1].date }) else { return }
         table.selectRowIndexes([newest], byExtendingSelection: false)
         updatePreview()
@@ -742,5 +783,16 @@ final class ClipCell: NSTableCellView {
         icon.contentTintColor = nil
         applyColors()
         setAccessibilityLabel([t, m, pinned ? "pinned" : nil, shortcut.isEmpty ? nil : "shortcut \(shortcut)"].compactMap { $0 }.joined(separator: ", "))
+    }
+}
+
+
+/// The preview editor: ⎋ leaves edit mode (NSTextView would otherwise open word completion).
+final class EditorTextView: NSTextView {
+    override func cancelOperation(_ sender: Any?) {
+        if isEditable { window?.cancelOperation(sender) } else { super.cancelOperation(sender) }
+    }
+    override func complete(_ sender: Any?) {
+        if isEditable { window?.cancelOperation(sender) } else { super.complete(sender) }
     }
 }
