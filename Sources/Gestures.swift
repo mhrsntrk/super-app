@@ -132,9 +132,17 @@ func perform(_ gesture: Gesture, detail: String) {
 
 // MARK: - Recognizer (one per device)
 
-/// Time of the last physical mouse button press. A Magic Mouse "tap" that
-/// overlaps a real click is the click, not a tap.
-var lastButtonPress = 0.0
+/// Uptime of the last physical mouse button press (from the event's own timestamp).
+/// A tap that overlaps a real click is the click, not a tap. Guarded by `lock`.
+private var _lastButtonPress = 0.0
+var lastButtonPress: Double {
+    get { lock.lock(); defer { lock.unlock() }; return _lastButtonPress }
+    set { lock.lock(); _lastButtonPress = max(_lastButtonPress, newValue); lock.unlock() }
+}
+
+/// MultitouchSupport contact states: 3 = making touch, 4 = touching. Hover (1, 2),
+/// lifting (5), lingering (6) and out of range (7) are not fingers on the surface.
+@inline(__always) func isTouching(_ f: MTFinger) -> Bool { f.state == 3 || f.state == 4 }
 
 struct Recognizer {
     let profile: Profile
@@ -143,24 +151,35 @@ struct Recognizer {
     var startTime = 0.0, startUptime = 0.0
     var origin: (x: Float, y: Float)?
     var maxDrift: Float = 0
+    /// Finger count went down and then up again inside one touch: never a tap.
+    var wobble = false
+    var lastCount = 0, droppedFromMax = false
+    var maxSize: Float = 0
 
     init(profile: Profile) { self.profile = profile }
     mutating func reset() { self = Recognizer(profile: profile) }
 
-    mutating func frame(_ fingers: UnsafeMutablePointer<MTFinger>?, count n: Int, time: Double) -> (Gesture, String)? {
+    /// Returns a gesture to fire, its detail, and the session's start uptime (for the click check).
+    mutating func frame(_ fingers: UnsafeMutablePointer<MTFinger>?, count raw: Int, time: Double) -> (Gesture, String, Double)? {
         let p = profile
+        // Keep only contacts actually touching the surface.
+        var touching: [MTFinger] = []
+        if let f = fingers { for i in 0..<raw where isTouching(f[i]) { touching.append(f[i]) } }
+        let n = touching.count
+        for t in touching { maxSize = max(maxSize, t.size) }
+
         if n == 0 {
             defer { reset() }
+            guard active else { return nil }
             let dur = time - startTime
-            let clicked = lastButtonPress >= startUptime
-            if active, maxFingers >= 2, isDryRun {
-                let s = String(format: "touch: %d fingers, %.2fs, drift=%.3f%@%@", maxFingers, dur, maxDrift,
-                               cancelled ? ", too many fingers" : "", fired ? ", fired" : "")
+            if maxFingers >= 2, isDryRun {
+                let s = String(format: "touch: %d fingers, %.2fs, drift=%.3f, max size %.2f%@%@%@", maxFingers, dur, maxDrift, maxSize,
+                               cancelled ? ", too many fingers" : "", wobble ? ", count wobbled" : "", fired ? ", fired" : "")
                 DispatchQueue.main.async { log(s) }
             }
-            if active, !cancelled, !fired, !clicked, maxFingers == p.fingers,
+            if !cancelled, !fired, !wobble, maxFingers == p.fingers,
                dur < p.tapMaxTime, maxDrift < p.tapMaxMove, let tap = p.tap {
-                return (tap, String(format: "dur=%.2fs drift=%.3f", dur, maxDrift))
+                return (tap, String(format: "dur=%.2fs drift=%.3f", dur, maxDrift), startUptime)
             }
             return nil
         }
@@ -169,27 +188,30 @@ struct Recognizer {
             startTime = time
             startUptime = ProcessInfo.processInfo.systemUptime
         }
+        if n < lastCount { droppedFromMax = true }
+        else if n > lastCount, droppedFromMax { wobble = true }
+        lastCount = n
         maxFingers = max(maxFingers, n)
         if maxFingers > p.fingers { cancelled = true }
-        guard n == p.fingers, !cancelled, let f = fingers else {
+        guard n == p.fingers, !cancelled else {
             origin = nil
             return nil
         }
         var cx: Float = 0, cy: Float = 0
-        for i in 0..<n { cx += f[i].normalized.pos.x; cy += f[i].normalized.pos.y }
+        for t in touching { cx += t.normalized.pos.x; cy += t.normalized.pos.y }
         cx /= Float(n); cy /= Float(n)
         guard let o = origin else { origin = (cx, cy); return nil }
         let dx = cx - o.x, dy = cy - o.y
         maxDrift = max(maxDrift, (dx * dx + dy * dy).squareRoot())
-        guard !fired else { return nil }
+        guard !fired, !wobble else { return nil }
         let detail = String(format: "dx=%.3f dy=%.3f", dx, dy)
         if let sx = p.swipeX, abs(dx) >= sx, abs(dx) > abs(dy) * 1.5, let g = dx < 0 ? p.left : p.right {
             fired = true
-            return (g, detail)
+            return (g, detail, startUptime)
         }
         if abs(dy) >= p.swipeY, abs(dy) > abs(dx) * 1.5, let g = dy > 0 ? p.up : p.down {  // y grows upward
             fired = true
-            return (g, detail)
+            return (g, detail, startUptime)
         }
         return nil
     }
@@ -204,7 +226,7 @@ private let contactCallback: MTContactCallbackFunction = { device, fingers, n, t
     let key = Int(bitPattern: device)
     lock.lock()
     touchFrames &+= 1
-    var hit: (Gesture, String)?
+    var hit: (Gesture, String, Double)?
     if !seenDevices.contains(key) {
         seenDevices.insert(key)
         DispatchQueue.main.async { log("first touch frame from a device") }
@@ -214,7 +236,16 @@ private let contactCallback: MTContactCallbackFunction = { device, fingers, n, t
         recognizers[key] = r
     }
     lock.unlock()
-    if let (g, d) = hit { DispatchQueue.main.async { perform(g, detail: d) } }
+    if let (g, d, start) = hit {
+        if g == .tpTap || g == .mouseTap {
+            // Wait briefly: if a real click lands for this touch, it was a click, not a tap.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                if lastButtonPress < start { perform(g, detail: d) } else { log("gesture: tap dropped, real click") }
+            }
+        } else {
+            DispatchQueue.main.async { perform(g, detail: d) }
+        }
+    }
     return 0
 }
 
@@ -287,7 +318,13 @@ func watchDevices() {
     }
     NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
                                                       object: nil, queue: .main) { _ in scheduleRestart("wake") }
-    NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { _ in
-        lastButtonPress = ProcessInfo.processInfo.systemUptime
+    // Event timestamps are uptime-based, like the session start, and don't depend on how busy main is.
+    NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { e in
+        lastButtonPress = e.timestamp
+    }
+    // Clicks in Super App's own windows never reach the global monitor.
+    NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { e in
+        lastButtonPress = e.timestamp
+        return e
     }
 }
