@@ -177,22 +177,32 @@ enum TestRunner {
             }
             return out
         }
+        // Fingers at the given x positions, all at height y, in the given contact states.
+        func row(_ xs: [Float], _ y: Float, _ states: [Int32]) -> [MTFinger] {
+            var pts: [(Float, Float, Int32)] = []
+            for (i, x) in xs.enumerated() { pts.append((x, y, states[i])) }
+            return frame(pts)
+        }
+        func y(_ k: Int) -> Float { 0.6 - Float(k) * 0.01 }
         // Three touching fingers moving down = swipe down.
         var r = Recognizer(profile: trackpadProfile)
-        let down = (0..<20).map { k in frame([(0.4, 0.6 - Float(k) * 0.01, 4), (0.5, 0.6 - Float(k) * 0.01, 4), (0.6, 0.6 - Float(k) * 0.01, 4)]) }
+        let down: [[MTFinger]] = (0..<20).map { k in row([0.4, 0.5, 0.6], y(k), [4, 4, 4]) }
         check("3-finger swipe down recognized", feed(&r, down + [[]]) == [.tpSwipeDown])
         // Two fingers scrolling + a resting thumb in hover/linger state must NOT become a 3-finger swipe.
         r = Recognizer(profile: trackpadProfile)
-        let scroll = (0..<20).map { k in frame([(0.4, 0.6 - Float(k) * 0.01, 4), (0.5, 0.6 - Float(k) * 0.01, 4), (0.2, 0.1, 6)]) }
+        var scroll: [[MTFinger]] = []
+        for k in 0..<20 { scroll.append(row([0.4, 0.5], y(k), [4, 4]) + row([0.2], 0.1, [6])) }
         check("2-finger scroll with resting thumb is not a swipe", feed(&r, scroll + [[]]).isEmpty)
         // A fourth finger landing cancels.
         r = Recognizer(profile: trackpadProfile)
-        let four = (0..<20).map { k in frame([(0.3, 0.6 - Float(k) * 0.01, 4), (0.4, 0.6 - Float(k) * 0.01, 4), (0.5, 0.6 - Float(k) * 0.01, 4), (0.6, 0.6 - Float(k) * 0.01, k > 2 ? 4 : 1)]) }
+        var four: [[MTFinger]] = []
+        for k in 0..<20 { let s4: Int32 = k > 2 ? 4 : 1; four.append(row([0.3, 0.4, 0.5, 0.6], y(k), [4, 4, 4, s4])) }
         check("4-finger swipe never fires a 3-finger gesture", feed(&r, four + [[]]).isEmpty)
         // A quick flick with a count wobble is not a tap.
         r = Recognizer(profile: trackpadProfile)
-        var flick = (0..<5).map { k in frame([(0.4 + Float(k) * 0.008, 0.5, 4), (0.5 + Float(k) * 0.008, 0.5, 4), (0.6 + Float(k) * 0.008, 0.5, 4)]) }
-        flick.insert(frame([(0.42, 0.5, 4), (0.52, 0.5, 4)]), at: 2)
+        var flick: [[MTFinger]] = []
+        for k in 0..<5 { let dx = Float(k) * 0.008; flick.append(row([0.4 + dx, 0.5 + dx, 0.6 + dx], 0.5, [4, 4, 4])) }
+        flick.insert(row([0.42, 0.52], 0.5, [4, 4]), at: 2)
         check("flick with a dropped contact is not a tap", feed(&r, flick + [[]]).isEmpty)
     }
 
