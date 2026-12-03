@@ -99,16 +99,19 @@ private let ctrlOpt = UInt32(controlKey | optionKey)
 /// Defaults from Rectangle Pro (⌥⌘) and CleanShot X (⌘⇧); Paste's default ⌘⇧V.
 let hotkeys: [Hotkey] = [
     Hotkey(id: "win.almostMax", defaultCombo: .init(key: 8, mods: cmdOpt), title: "Almost Maximize", module: .windowKeys) { run(WindowAction.almostMaximize) },
-    Hotkey(id: "win.left", defaultCombo: .init(key: 4, mods: cmdOpt), title: "Left Half", module: .windowKeys) { run(WindowAction.leftHalf) },
-    Hotkey(id: "win.right", defaultCombo: .init(key: 37, mods: cmdOpt), title: "Right Half", module: .windowKeys) { run(WindowAction.rightHalf) },
+    Hotkey(id: "win.left", defaultCombo: .init(key: 4, mods: cmdOpt), title: "Left Half (Again: ⅔, ⅓)", module: .windowKeys) { runCycling(.leftHalf) },
+    Hotkey(id: "win.right", defaultCombo: .init(key: 37, mods: cmdOpt), title: "Right Half (Again: ⅔, ⅓)", module: .windowKeys) { runCycling(.rightHalf) },
     Hotkey(id: "win.firstThird", defaultCombo: .init(key: 38, mods: cmdOpt), title: "First Third", module: .windowKeys) { run(WindowAction.firstThird) },
     Hotkey(id: "win.lastThird", defaultCombo: .init(key: 40, mods: cmdOpt), title: "Last Third", module: .windowKeys) { run(WindowAction.lastThird) },
     Hotkey(id: "win.max", defaultCombo: .init(key: 46, mods: cmdOpt), title: "Maximize", module: .windowKeys) { run(WindowAction.maximize) },
     Hotkey(id: "win.tidy", defaultCombo: .init(key: 17, mods: cmdOpt), title: "Tidy All Windows", module: .windowKeys) { run(WindowAction.tidy) },
     Hotkey(id: "win.tile", defaultCombo: .init(key: 7, mods: cmdOpt), title: "Tile Front 4 (2×2)", module: .windowKeys) { run(WindowAction.tile2x2) },
+    Hotkey(id: "win.nextDisplay", defaultCombo: .init(key: 124, mods: UInt32(controlKey | optionKey | cmdKey)), title: "Move to Next Display", module: .windowKeys) { run(WindowAction.nextDisplay) },
+    Hotkey(id: "win.prevDisplay", defaultCombo: .init(key: 123, mods: UInt32(controlKey | optionKey | cmdKey)), title: "Move to Previous Display", module: .windowKeys) { run(WindowAction.previousDisplay) },
     Hotkey(id: "cap.screen", defaultCombo: .init(key: 20, mods: cmdShift), title: "Capture Screen", module: .screenshots) { run(Capture.fullscreen) },
     Hotkey(id: "cap.area", defaultCombo: .init(key: 21, mods: cmdShift), title: "Capture Area", module: .screenshots) { run(Capture.area) },
     Hotkey(id: "cap.toolbar", defaultCombo: .init(key: 23, mods: cmdShift), title: "Capture Toolbar (incl. Recording)", module: .screenshots) { run(Capture.allInOne) },
+    Hotkey(id: "cap.pin", defaultCombo: .init(key: 35, mods: ctrlOpt), title: "Pin Area to Screen", module: .scan) { Pin.captureAndPin() },
     Hotkey(id: "scan.text", defaultCombo: .init(key: 18, mods: cmdShift), title: "Copy Text from Screen", module: .scan) { ScreenScan.run(.text) },
     Hotkey(id: "scan.qr", defaultCombo: .init(key: 19, mods: cmdShift), title: "Scan QR Code", module: .scan) { ScreenScan.run(.qr) },
     Hotkey(id: "clip.history", defaultCombo: .init(key: 9, mods: cmdShift), title: "Show Clipboard History", module: .clipboard) { ClipboardPicker.shared.show() },
@@ -150,6 +153,8 @@ private func installHandler() {
 /// Register hotkeys for modules that are on; unregister the rest. `force` re-registers changed combos.
 func syncHotkeys(force: Bool = false) {
     installHandler()
+    // While the recorder listens every hotkey stays unregistered; it re-syncs when recording ends.
+    if Recorder.isRecording { return }
     failedHotkeys = []
     for (i, hk) in hotkeys.enumerated() {
         let want = active(hk.module) ? hk.combo : nil
