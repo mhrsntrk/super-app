@@ -769,8 +769,13 @@ struct ShelfSettingsPage: View {
             .padding(.vertical, 10)
             Note(text: "Text is read through Accessibility, never by copying. Password fields are skipped. ⇧-click an action to replace the selection where the app allows it.")
 
-            FeatureRow(module: .shrinkImages, detail: "Copied screenshots and images are re-encoded smaller before you paste. The last 10 originals are kept on this Mac; Restore is in the Clipboard menu.", model: model)
+            FeatureRow(module: .shrinkImages, detail: "Copied screenshots and images are re-encoded smaller before you paste. The last 10 originals are kept on this Mac.", model: model)
                 .padding(.top, 12)
+            HStack {
+                Spacer()
+                Button("Put Last Original Back on the Clipboard") { ImageShrink.restoreLastOriginal() }
+            }
+            .padding(.top, 4)
         }
     }
 }

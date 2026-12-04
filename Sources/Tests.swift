@@ -4,6 +4,7 @@
 // temp folders and in-memory values.
 
 import AppKit
+import Carbon.HIToolbox
 import ImageIO
 import PDFKit
 import UniformTypeIdentifiers
@@ -29,12 +30,26 @@ enum TestRunner {
         syncMerge()
         syncObserver()
         screenshotNames()
+        menuHotkeys()
         windowsMath()
         gestureRecognizer()
         await shelfActions()
         extraTests()
         print("\n\(passes) passed, \(failures) failed")
         return failures == 0 ? 0 : 1
+    }
+
+    // MARK: Hotkeys while the menu is open
+
+    static func menuHotkeys() {
+        section("Hotkeys while the menu is open")
+        let shot = KeyCombo(key: 20, mods: UInt32(cmdKey | shiftKey))   // ⇧⌘3
+        check("⇧⌘3 matches", MenuHotkeys.matches(shot, keyCode: 20, flags: [.maskCommand, .maskShift]))
+        check("caps lock does not stop a match", MenuHotkeys.matches(shot, keyCode: 20, flags: [.maskCommand, .maskShift, .maskAlphaShift]))
+        check("⌘3 alone does not match ⇧⌘3", !MenuHotkeys.matches(shot, keyCode: 20, flags: [.maskCommand]))
+        check("⌥⇧⌘3 does not match ⇧⌘3", !MenuHotkeys.matches(shot, keyCode: 20, flags: [.maskCommand, .maskShift, .maskAlternate]))
+        check("another key does not match", !MenuHotkeys.matches(shot, keyCode: 21, flags: [.maskCommand, .maskShift]))
+        check("capture shortcuts are the ones handled", MenuHotkeys.ids.isSuperset(of: ["cap.screen", "cap.area", "cap.toolbar"]))
     }
 
     // MARK: Screenshot save names

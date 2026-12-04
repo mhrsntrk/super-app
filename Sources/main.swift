@@ -245,173 +245,79 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - Menu
 
+    func menuWillOpen(_ menu: NSMenu) { MenuHotkeys.start() }
+    func menuDidClose(_ menu: NSMenu) { MenuHotkeys.stop() }
+
+    /// Only what is used day to day. Every switch and binding lives in Settings.
+    /// Holding ⌥ while opening the menu adds the rarer items (setup, dry run, updates, about).
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        let more = NSEvent.modifierFlags.contains(.option)
 
-        // Status
-        menu.addItem(.sectionHeader(title: "Super App"))
-        let status: (String, String) = !isEnabled ? ("Paused", "pause.circle")
-            : isDryRun ? ("Dry run: gestures and shortcuts are only logged", "eye")
-            : ("Live", "bolt.fill")
-        menu.addItem(info(status.0, symbol: status.1))
-        if Mic.shared.wantMuted {
-            let m = action("Microphone Muted. Click to Unmute", #selector(toggleMic), symbol: "mic.slash.fill")
-            menu.addItem(m)
-        }
+        // Status, only when it needs attention.
+        if !isEnabled { menu.addItem(info("Paused", symbol: "pause.circle")) }
+        else if isDryRun { menu.addItem(info("Dry Run: gestures and shortcuts are only logged", symbol: "eye")) }
+        if Mic.shared.wantMuted { menu.addItem(action("Microphone Muted. Click to Unmute", #selector(toggleMic), symbol: "mic.slash.fill")) }
         if !AXIsProcessTrusted() {
             menu.addItem(action("Grant Accessibility…", #selector(openAccessibility), symbol: "exclamationmark.triangle"))
         }
-        if Module.screenshots.isOn && !CGPreflightScreenCaptureAccess() {
+        if (Module.screenshots.isOn || Module.scan.isOn) && !CGPreflightScreenCaptureAccess() {
             menu.addItem(action("Grant Screen Recording…", #selector(requestScreen), symbol: "exclamationmark.triangle"))
         }
-
-        // Input
-        menu.addItem(.separator())
-        menu.addItem(.sectionHeader(title: "Input"))
-        menu.addItem(moduleItem(.gestures, symbol: "hand.draw", build: gesturesMenu))
-
-        // Windows
-        menu.addItem(.separator())
-        menu.addItem(.sectionHeader(title: "Windows"))
-        menu.addItem(moduleItem(.windowKeys, symbol: "rectangle.split.2x1", build: { self.hotkeyMenu(.windowKeys, into: $0) }))
-        menu.addItem(moduleItem(.snapping, symbol: "rectangle.inset.filled.and.cursorarrow", build: snapMenu))
-        menu.addItem(moduleItem(.layouts, symbol: "rectangle.3.group", build: layoutsMenu))
-
-        // Capture
-        menu.addItem(.separator())
-        menu.addItem(.sectionHeader(title: "Capture"))
-        menu.addItem(moduleItem(.screenshots, symbol: "camera.viewfinder", build: { self.hotkeyMenu(.screenshots, into: $0) }))
-        menu.addItem(moduleItem(.scan, symbol: "qrcode.viewfinder", build: { self.hotkeyMenu(.scan, into: $0) }))
-        menu.addItem(moduleItem(.clipboard, symbol: "list.clipboard", build: clipboardMenu))
-
-        // Utilities
-        menu.addItem(.separator())
-        menu.addItem(.sectionHeader(title: "Utilities"))
-        let shelf = action("Drag Shelf", #selector(toggleShelf), symbol: "tray.full")
-        if let c = hotkey("shelf.toggle")?.combo { shelf.keyEquivalent = c.menuKey; shelf.keyEquivalentModifierMask = c.menuMods }
-        shelf.isEnabled = Module.shelf.isOn
-        menu.addItem(shelf)
-        menu.addItem(micItem())
-        menu.addItem(keepAwakeItem())
-        menu.addItem(colorItem())
-
-        // Mode
-        menu.addItem(.separator())
-        let dry = action("Dry Run", #selector(toggleDryRun), symbol: "eye")
-        dry.state = isDryRun ? .on : .off
-        menu.addItem(dry)
-        menu.addItem(action(isEnabled ? "Pause Super App" : "Resume Super App", #selector(toggleEnabled),
-                            symbol: isEnabled ? "pause" : "play"))
-
-        // App
-        menu.addItem(.separator())
-        menu.addItem(action("Settings…", #selector(openSettings), symbol: "gearshape", key: ","))
-        menu.addItem(action("Setup Guide…", #selector(openSetup), symbol: "checklist", key: ""))
-        let more = NSMenuItem(title: "Quick Settings", action: nil, keyEquivalent: "")
-        more.submenu = settingsMenu()
-        menu.addItem(more)
         if let a = Updates.shared.available {
             menu.addItem(action("Download Super App \(a.version)…", #selector(downloadUpdate), symbol: "arrow.down.circle"))
-        } else {
-            menu.addItem(action("Check for Updates…", #selector(checkUpdates)))
         }
         if !CrashReports.unseen().isEmpty {
             menu.addItem(action("Super App Quit Unexpectedly. Show Report", #selector(showCrash), symbol: "exclamationmark.triangle"))
         }
-        menu.addItem(action("About Super App", #selector(about)))
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+
+        // Everyday actions, each with its shortcut. Features that are off are left out.
+        var added = 0
+        for (id, title, symbol) in [("clip.history", "Clipboard History", "list.clipboard"),
+                                    ("cap.area", "Capture Area", "camera.viewfinder"),
+                                    ("scan.text", "Copy Text from Screen", "text.viewfinder"),
+                                    ("scan.qr", "Scan QR Code", "qrcode.viewfinder")] {
+            if let it = hotkeyAction(id, title, symbol) { menu.addItem(it); added += 1 }
+        }
+        if Module.shelf.isOn {
+            let shelf = action("Drag Shelf", #selector(toggleShelf), symbol: "tray.full")
+            if let c = hotkey("shelf.toggle")?.combo { shelf.keyEquivalent = c.menuKey; shelf.keyEquivalentModifierMask = c.menuMods }
+            menu.addItem(shelf); added += 1
+        }
+        if added > 0 { menu.addItem(.separator()) }
+
+        let mic = action(Mic.shared.wantMuted ? "Unmute Microphone" : "Mute Microphone", #selector(toggleMic),
+                         symbol: Mic.shared.wantMuted ? "mic.slash.fill" : "mic")
+        if Module.mic.isOn, let c = hotkey("mic.toggle")?.combo { mic.keyEquivalent = c.menuKey; mic.keyEquivalentModifierMask = c.menuMods }
+        menu.addItem(mic)
+        menu.addItem(keepAwakeItem())
+        menu.addItem(colorItem())
+
+        menu.addItem(.separator())
+        menu.addItem(action("Settings…", #selector(openSettings), symbol: "gearshape", key: ","))
+        if more {
+            menu.addItem(action("Setup Guide…", #selector(openSetup), symbol: "checklist"))
+            let dry = action("Dry Run", #selector(toggleDryRun), symbol: "eye")
+            dry.state = isDryRun ? .on : .off
+            menu.addItem(dry)
+            let quick = NSMenuItem(title: "Quick Settings", action: nil, keyEquivalent: "")
+            quick.submenu = settingsMenu()
+            menu.addItem(quick)
+            menu.addItem(action("Check for Updates…", #selector(checkUpdates)))
+            menu.addItem(action("About Super App", #selector(about)))
+        }
+        menu.addItem(action(isEnabled ? "Pause Super App" : "Resume Super App", #selector(toggleEnabled),
+                            symbol: isEnabled ? "pause" : "play"))
         menu.addItem(action("Quit Super App", #selector(NSApplication.terminate(_:)), key: "q", target: NSApp))
     }
 
-    /// A module row: checkmark shows on/off, submenu holds the switch and its contents.
-    private func moduleItem(_ m: Module, symbol: String, build: (NSMenu) -> Void) -> NSMenuItem {
-        let it = NSMenuItem(title: m.rawValue, action: nil, keyEquivalent: "")
-        it.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        it.state = m.isOn ? .on : .off
-        let sub = NSMenu()
-        sub.autoenablesItems = false
-        let toggle = action(m.isOn ? "Turn Off" : "Turn On", #selector(toggleModule(_:)))
-        toggle.representedObject = m.rawValue
-        sub.addItem(toggle)
-        if let note = m.replaces {
-            sub.addItem(info(note, symbol: "info.circle", small: true))
-        }
-        sub.addItem(.separator())
-        build(sub)
-        it.submenu = sub
-        return it
-    }
-
-    private func gesturesMenu(_ sub: NSMenu) {
-        for (title, prefix) in [("Trackpad", "Trackpad: "), ("Magic Mouse", "Mouse: ")] {
-            sub.addItem(.sectionHeader(title: title))
-            for g in Gesture.allCases where g.rawValue.hasPrefix(prefix) {
-                let name = g.rawValue.dropFirst(prefix.count).capitalizedFirst
-                sub.addItem(info("\(name)  →  \(gestureOutput(g)?.label ?? "")"))
-            }
-        }
-        sub.addItem(.separator())
-        let devs = deviceInfo.map { $0.isMouse ? "Magic Mouse" : "Trackpad" }
-        sub.addItem(info("Connected: \(devs.isEmpty ? "none" : devs.joined(separator: ", "))", small: true))
-        sub.addItem(info("\(touchFrames) touch frames received", small: true))
-    }
-
-    private func hotkeyMenu(_ m: Module, into sub: NSMenu) {
-        for (i, hk) in hotkeys.enumerated() where hk.module == m {
-            let it = action(hk.title, #selector(runHotkey(_:)))
-            it.tag = i
-            if let c = hk.combo { it.keyEquivalent = c.menuKey; it.keyEquivalentModifierMask = c.menuMods }
-            sub.addItem(it)
-        }
-    }
-
-    private func clipboardMenu(_ sub: NSMenu) {
-        if let hk = hotkeys.firstIndex(where: { $0.module == .clipboard }) {
-            let it = action(hotkeys[hk].title, #selector(runHotkey(_:)))
-            it.tag = hk
-            if let c = hotkeys[hk].combo { it.keyEquivalent = c.menuKey; it.keyEquivalentModifierMask = c.menuMods }
-            it.isEnabled = Module.clipboard.isOn
-            sub.addItem(it)
-        }
-        let list = Clipboard.shared.ordered()
-        let pinned = list.filter(\.pinned).prefix(5), recent = list.filter { !$0.pinned }.prefix(8)
-        for (title, group) in [("Pinned", Array(pinned)), ("Recent", Array(recent))] where !group.isEmpty {
-            sub.addItem(.separator())
-            sub.addItem(.sectionHeader(title: title))
-            for c in group {
-                let t = c.title.count > 48 ? String(c.title.prefix(47)) + "…" : c.title
-                let it = action(t, #selector(copyClip(_:)))
-                it.representedObject = c.id.uuidString
-                it.toolTip = "Click to copy"
-                sub.addItem(it)
-            }
-        }
-        sub.addItem(.separator())
-        sub.addItem(info("\(Clipboard.shared.items.count) items · images and text, stored on this Mac only", small: true))
-        let edit = action("Edit Current Clipboard…", #selector(editClipboard))
-        edit.isEnabled = active(.clipboard) && !Clipboard.shared.items.isEmpty
-        sub.addItem(edit)
-        sub.addItem(action("Restore Last Original Image", #selector(restoreOriginal)))
-        sub.addItem(action("Clear History (Keeps Pinned)", #selector(clearClipboard)))
-    }
-
-    private func micItem() -> NSMenuItem {
-        let mic = Mic.shared
-        let it = NSMenuItem(title: "Microphone", action: nil, keyEquivalent: "")
-        it.image = NSImage(systemSymbolName: mic.wantMuted ? "mic.slash.fill" : "mic", accessibilityDescription: nil)
-        it.state = mic.wantMuted ? .on : .off
-        let sub = NSMenu()
-        sub.autoenablesItems = false
-        let t = action(mic.wantMuted ? "Unmute" : "Mute", #selector(toggleMic))
-        if let c = hotkey("mic.toggle")?.combo { t.keyEquivalent = c.menuKey; t.keyEquivalentModifierMask = c.menuMods }
-        sub.addItem(t)
-        sub.addItem(info(mic.deviceDescription, symbol: "waveform", small: true))
-        sub.addItem(.separator())
-        let sc = action("Shortcut \(hotkey("mic.toggle")?.label ?? "") Works Everywhere", #selector(toggleModule(_:)))
-        sc.representedObject = Module.mic.rawValue
-        sc.state = Module.mic.isOn ? .on : .off
-        sub.addItem(sc)
-        sub.addItem(info("Mutes every app. New headsets are muted too while on.", small: true))
-        it.submenu = sub
+    /// A menu item that runs a hotkey's action, showing its shortcut; nil when its feature is off.
+    private func hotkeyAction(_ id: String, _ title: String, _ symbol: String) -> NSMenuItem? {
+        guard let i = hotkeys.firstIndex(where: { $0.id == id }), hotkeys[i].module.isOn else { return nil }
+        let it = action(title, #selector(runHotkey(_:)), symbol: symbol)
+        it.tag = i
+        if let c = hotkeys[i].combo { it.keyEquivalent = c.menuKey; it.keyEquivalentModifierMask = c.menuMods }
         return it
     }
 
@@ -472,37 +378,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return it
     }
 
-    private func layoutsMenu(_ sub: NSMenu) {
-        let l = Layouts.shared
-        sub.addItem(.sectionHeader(title: "This Display Setup"))
-        sub.addItem(info(l.shortName(l.currentKey), symbol: "display.2", small: true))
-        if let cur = l.currentLayout {
-            sub.addItem(info("\(cur.windows.count) windows \(cur.pinned ? "saved" : "remembered") \(cur.savedAt.formatted(.relative(presentation: .named)))", small: true))
-        } else {
-            sub.addItem(info("No layout yet", small: true))
-        }
-        sub.addItem(action("Save Layout Now", #selector(saveLayout)))
-        let r = action("Restore Layout", #selector(restoreLayout)); r.isEnabled = l.currentLayout != nil
-        sub.addItem(r)
-        let auto = action("Remember Automatically", #selector(toggleAutoRemember))
-        auto.state = l.autoRemember ? .on : .off
-        sub.addItem(auto)
-        let others = l.allSetups.filter { $0.0 != l.currentKey }
-        if !others.isEmpty {
-            sub.addItem(.separator())
-            sub.addItem(.sectionHeader(title: "Other Setups"))
-            for (k, v) in others { sub.addItem(info("\(l.shortName(k)) · \(v.windows.count) windows", small: true)) }
-        }
-        sub.addItem(.separator())
-        sub.addItem(info("Restores when this setup reconnects.", small: true))
-    }
-
-    private func snapMenu(_ sub: NSMenu) {
-        sub.addItem(info("Drag a window to the left edge  →  Left half"))
-        sub.addItem(info("Drag a window to the top edge  →  Maximize"))
-        sub.addItem(info("Drag a window to the right edge  →  Right half"))
-    }
-
     private func settingsMenu() -> NSMenu {
         let sub = NSMenu()
         sub.autoenablesItems = false
@@ -558,20 +433,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - Actions
 
-    @objc func toggleModule(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let m = Module(rawValue: raw) else { return }
-        m.isOn.toggle()
-        log("module \(m.rawValue): \(m.isOn ? "on" : "off")")
-        applyModules()
-    }
     @objc func runHotkey(_ sender: NSMenuItem) {
         // Run after the menu closes, so the target window has focus again.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { hotkeys[sender.tag].action() }
-    }
-    @objc func copyClip(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String,
-              let c = Clipboard.shared.items.first(where: { $0.id.uuidString == id }) else { return }
-        Clipboard.shared.copy(c)
     }
     @objc func toggleMic() { Mic.shared.toggle() }
     @objc func toggleShelf() { ShelfPanel.shared.toggle() }
@@ -579,16 +443,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func toggleUpdates() { Updates.shared.enabled.toggle() }
     @objc func downloadUpdate() { Updates.shared.download() }
     @objc func showCrash() { CrashReports.showLatest() }
-    @objc func pinArea() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { Pin.captureAndPin() } }
-    @objc func restoreOriginal() { ImageShrink.restoreLastOriginal() }
-    @objc func editClipboard() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { ClipboardPicker.shared.showEditingNewest() } }
     @objc func openSettings() { SettingsWindow.shared.show() }
     @objc func openSetup() { SetupModel.shared.step = .welcome; SetupWindow.shared.show() }
-    @objc func saveLayout() { Layouts.shared.save(pinned: true) }
-    @objc func restoreLayout() { Layouts.shared.restore() }
-    @objc func toggleAutoRemember() { Layouts.shared.autoRemember.toggle() }
     @objc func toggleSync() { SettingsSync.shared.isEnabled.toggle() }
-    @objc func clearClipboard() { Clipboard.shared.clear() }
     @objc func awakeFor(_ sender: NSMenuItem) { KeepAwake.shared.start(for: KeepAwake.durations[sender.tag].1) }
     @objc func awakeOff() { KeepAwake.shared.stop() }
     @objc func toggleAwakeDisplay() { KeepAwake.shared.keepDisplayOn.toggle() }

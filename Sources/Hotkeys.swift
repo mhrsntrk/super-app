@@ -142,7 +142,8 @@ private func installHandler() {
         GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                           nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
         let i = Int(id.id)
-        if hotkeys.indices.contains(i), active(hotkeys[i].module), !Recorder.isRecording {
+        if hotkeys.indices.contains(i), active(hotkeys[i].module), !Recorder.isRecording,
+           !MenuHotkeys.firedRecently(hotkeys[i].id) {
             log("hotkey \(hotkeys[i].label) \(hotkeys[i].id)")
             hotkeys[i].action()
         }
@@ -189,5 +190,72 @@ func suspendHotkeys(_ on: Bool) {
     } else {
         Recorder.isRecording = false
         syncHotkeys()
+    }
+}
+
+// MARK: - While the menu-bar menu is open
+
+/// AppKit's menu tracking holds keyboard events, so registered hotkeys do not fire while Super App's
+/// own menu is open. Capture shortcuts are wanted most exactly then (to screenshot the menu), so a
+/// key-down tap runs them while the menu is open.
+enum MenuHotkeys {
+    static let ids: Set<String> = ["cap.screen", "cap.area", "cap.toolbar", "cap.pin", "scan.text", "scan.qr"]
+    private static var tap: CFMachPort?
+    private static var source: CFRunLoopSource?
+    private static var fired: [String: Double] = [:]
+
+    /// The hotkey whose combo matches this key-down, if it is one of `ids` and its feature is on.
+    static func match(keyCode: Int64, flags: CGEventFlags) -> Hotkey? {
+        hotkeys.first { hk in
+            guard ids.contains(hk.id), active(hk.module), let c = hk.combo else { return false }
+            return matches(c, keyCode: keyCode, flags: flags)
+        }
+    }
+
+    /// Pure: does a key-down (code + flags, extra flags such as caps lock ignored) equal this combo?
+    static func matches(_ c: KeyCombo, keyCode: Int64, flags: CGEventFlags) -> Bool {
+        guard Int64(c.key) == keyCode else { return false }
+        var want: CGEventFlags = []
+        let m = c.menuMods
+        if m.contains(.command) { want.insert(.maskCommand) }
+        if m.contains(.shift) { want.insert(.maskShift) }
+        if m.contains(.option) { want.insert(.maskAlternate) }
+        if m.contains(.control) { want.insert(.maskControl) }
+        return want == flags.intersection([.maskCommand, .maskShift, .maskAlternate, .maskControl])
+    }
+
+    /// The registered hotkey can still arrive once the menu closes: drop that duplicate.
+    static func firedRecently(_ id: String) -> Bool {
+        guard let t = fired[id] else { return false }
+        return ProcessInfo.processInfo.systemUptime - t < 1.5
+    }
+
+    static func start() {
+        guard tap == nil, AXIsProcessTrusted() else { return }
+        let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
+        guard let t = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+                                        eventsOfInterest: mask, callback: { _, type, event, _ in
+            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                if let t = MenuHotkeys.tap { CGEvent.tapEnable(tap: t, enable: true) }
+                return Unmanaged.passUnretained(event)
+            }
+            guard type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) == 0,
+                  let hk = MenuHotkeys.match(keyCode: event.getIntegerValueField(.keyboardEventKeycode), flags: event.flags)
+            else { return Unmanaged.passUnretained(event) }
+            MenuHotkeys.fired[hk.id] = ProcessInfo.processInfo.systemUptime
+            log("hotkey \(hk.label) \(hk.id) (menu open)")
+            hk.action()
+            return nil
+        }, userInfo: nil) else { return log("menu hotkeys: event tap unavailable") }
+        tap = t
+        source = CFMachPortCreateRunLoopSource(nil, t, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: t, enable: true)
+    }
+
+    static func stop() {
+        if let t = tap { CGEvent.tapEnable(tap: t, enable: false) }
+        if let s = source { CFRunLoopRemoveSource(CFRunLoopGetMain(), s, .commonModes) }
+        tap = nil; source = nil
     }
 }
