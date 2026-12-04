@@ -8,10 +8,11 @@ enum Capture: String, CaseIterable {
     case area = "Capture area (space = window)"
     case allInOne = "Capture toolbar (incl. recording)"
 
-    var arguments: [String] {
+    /// Full screen and area go to a file first (see `finish`); the toolbar can record video, so it keeps `-c`.
+    func arguments(file: URL?) -> [String] {
         switch self {
-        case .fullscreen: return ["-c", "-D", "\(displayIndexUnderCursor())"]
-        case .area: return ["-i", "-c"]
+        case .fullscreen: return ["-x", "-D", "\(displayIndexUnderCursor())", file!.path]
+        case .area: return ["-i", file!.path]
         case .allInOne: return ["-i", "-U", "-c"]
         }
     }
@@ -29,17 +30,63 @@ private func displayIndexUnderCursor() -> Int {
     return i + 1
 }
 
+/// Screenshots are kept here (newest 50), so the clipboard can carry a file path as well as the image.
+let screenshotsFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    .appendingPathComponent("Super App/Screenshots", isDirectory: true)
+
 func run(_ capture: Capture) {
-    let args = capture.arguments
-    log("\(isDryRun ? "[dry] " : "")capture \(capture.rawValue): screencapture \(args.joined(separator: " "))")
+    var file: URL?
+    if capture != .allInOne {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        file = screenshotsFolder.appendingPathComponent("Screenshot \(f.string(from: Date())).png")
+    }
+    let args = capture.arguments(file: file)
+    log("\(isDryRun ? "[dry] " : "")capture \(capture.rawValue): screencapture \(args.dropLast(file == nil ? 0 : 1).joined(separator: " "))")
     if isDryRun { return }
+    try? FileManager.default.createDirectory(at: screenshotsFolder, withIntermediateDirectories: true)
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
     p.arguments = args
     p.terminationHandler = { proc in
         if proc.terminationStatus != 0 { log("capture exited \(proc.terminationStatus)") }
+        if let file { finishCapture(file) }
     }
     do { try p.run() } catch { log("capture failed: \(error)") }
+}
+
+/// Like CleanShot: the clipboard gets the image and its file, so ⌘V works in image editors,
+/// chat apps and terminals alike (a terminal pastes the path). Shrinks first when that is on.
+/// Runs on the screencapture termination thread (file IO and encoding stay off the main thread).
+func finishCapture(_ url: URL) {
+    guard var data = try? Data(contentsOf: url) else { return }   // cancelled area capture
+    var fileURL = url
+    var type = NSPasteboard.PasteboardType.png
+    if active(.shrinkImages), let r = ImageShrink.shrink(data) {
+        data = r.data
+        if r.utType == .jpeg {
+            fileURL = url.deletingPathExtension().appendingPathExtension("jpg")
+            try? FileManager.default.removeItem(at: url)
+            type = NSPasteboard.PasteboardType("public.jpeg")
+        }
+        try? data.write(to: fileURL, options: .atomic)
+        log("capture: shrunk to \(ImageShrink.size(r.after))")
+    }
+    pruneScreenshots()
+    DispatchQueue.main.async {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        let item = NSPasteboardItem()
+        item.setData(data, forType: type)
+        if type != .png { item.setDataProvider(LazyImageProvider.shared(for: data), forTypes: [.png, .tiff]) }
+        item.setString(fileURL.absoluteString, forType: .fileURL)
+        pb.writeObjects([item])
+    }
+}
+
+private func pruneScreenshots() {
+    let all = ((try? FileManager.default.contentsOfDirectory(at: screenshotsFolder, includingPropertiesForKeys: [.creationDateKey])) ?? [])
+        .sorted { $0.lastPathComponent > $1.lastPathComponent }
+    for old in all.dropFirst(50) { try? FileManager.default.removeItem(at: old) }
 }
 
 

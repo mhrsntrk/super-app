@@ -40,6 +40,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let i = CommandLine.arguments.firstIndex(of: "--render-settings"), i + 1 < CommandLine.arguments.count {
             renderSettings(to: CommandLine.arguments[i + 1])
         }
+        if let i = CommandLine.arguments.firstIndex(of: "--finish-capture"), i + 1 < CommandLine.arguments.count {
+            // Runs the screenshot hand-off on an existing PNG (copied into the screenshots folder), for checking.
+            let src = URL(fileURLWithPath: CommandLine.arguments[i + 1])
+            let dst = screenshotsFolder.appendingPathComponent("Screenshot check.png")
+            try? FileManager.default.createDirectory(at: screenshotsFolder, withIntermediateDirectories: true)
+            try? FileManager.default.removeItem(at: dst); try? FileManager.default.copyItem(at: src, to: dst)
+            DispatchQueue.global().async { finishCapture(dst) }
+        }
         if CommandLine.arguments.contains("--open-settings") { SettingsWindow.shared.show() }
         if let i = CommandLine.arguments.firstIndex(of: "--test-shelf"), i + 1 < CommandLine.arguments.count {
             Task { await shelfSelfTest(renderTo: CommandLine.arguments[i + 1]) }
@@ -50,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let sfx = dark ? "dark" : "light"
                 ClipboardPicker.shared.renderPreview(to: URL(fileURLWithPath: "\(dir)/picker-\(sfx).png"))
                 ClipboardPicker.shared.renderPreview(to: URL(fileURLWithPath: "\(dir)/picker-edit-\(sfx).png"))
+                ClipboardPicker.shared.renderPreview(to: URL(fileURLWithPath: "\(dir)/picker-image-\(sfx).png"))
                 QRResultPanel.renderPreview(to: URL(fileURLWithPath: "\(dir)/qr-\(sfx).png"), dark: dark)
                 HUD.render("Microphone Muted", symbol: "mic.slash.fill", tint: .systemRed, detail: "MacBook Pro Microphone",
                            appearance: dark ? .darkAqua : .aqua, to: URL(fileURLWithPath: "\(dir)/hud-muted-\(sfx).png"))

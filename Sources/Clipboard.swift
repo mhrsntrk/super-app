@@ -4,6 +4,7 @@
 // are never stored, and item contents never reach the log.
 
 import AppKit
+import UniformTypeIdentifiers
 
 // MARK: - Model
 
@@ -59,7 +60,17 @@ func capture(from pb: NSPasteboard, app: String?) -> Captured? {
     // The front app did not copy this; another device did.
     let app = types.contains(remoteClipboardType) ? "Universal Clipboard" : app
 
-    if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+    let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    let hasImageData = types.contains(NSPasteboard.PasteboardType.png.rawValue) || types.contains("public.jpeg")
+    // A screenshot copied as image + file (Super App, CleanShot): keep it as an image, remember the file.
+    if urls.count == 1, hasImageData, let ut = UTType(filenameExtension: urls[0].pathExtension), ut.conforms(to: .image),
+       let raw = pb.data(forType: .png) ?? pb.data(forType: .init("public.jpeg")),
+       let src = CGImageSourceCreateWithData(raw as CFData, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil) {
+        let png = pb.data(forType: .png) ?? ImageShrink.encode(img, .png, [:]) ?? raw
+        guard png.count <= Clipboard.maxImageBytes else { return nil }
+        return Captured(item: ClipItem(kind: .image, imageSize: CGSize(width: img.width, height: img.height), files: [urls[0].path], app: app), png: png)
+    }
+    if !urls.isEmpty {
         let paths = urls.map(\.path)
         return Captured(item: ClipItem(kind: .files, text: paths.joined(separator: "\n"), files: paths, app: app))
     }
@@ -179,7 +190,7 @@ final class Clipboard {
         items.insert(item, at: at)
         trim()
         save()
-        log("clipboard: stored \(item.kind.rawValue) (\(item.text?.count ?? cap.png?.count ?? 0) \(item.kind == .image ? "bytes" : "chars"))")
+        log("clipboard: stored \(item.kind.rawValue) (\(item.kind == .image ? (cap.png?.count ?? 0) : (item.text?.count ?? 0)) \(item.kind == .image ? "bytes" : "chars"))")
     }
 
     private func trim() {
@@ -247,7 +258,11 @@ final class Clipboard {
             if !plainText, let rtf = item.rtf { pb.setData(rtf, forType: .rtf) }
             pb.setString(item.text ?? "", forType: .string)
         case .image:
-            if let img = image(for: item) { pb.writeObjects([img]) }
+            // Screenshots also carry their file, so terminals and upload fields that take paths still work.
+            var objects: [NSPasteboardWriting] = []
+            if let img = image(for: item) { objects.append(img) }
+            if let f = item.files?.first, FileManager.default.fileExists(atPath: f) { objects.append(URL(fileURLWithPath: f) as NSURL) }
+            pb.writeObjects(objects)
         case .files:
             pb.writeObjects((item.files ?? []).map { URL(fileURLWithPath: $0) as NSURL })
         }
@@ -392,6 +407,11 @@ final class ClipboardPicker: NSObject, NSTableViewDataSource, NSTableViewDelegat
         previewScroll.hasVerticalScroller = true
         previewScroll.drawsBackground = false
         previewImage.imageScaling = .scaleProportionallyDown
+// The image's natural size is its pixel size; left at default priority it stretched the whole panel.
+for o in [NSLayoutConstraint.Orientation.horizontal, .vertical] {
+    previewImage.setContentCompressionResistancePriority(.defaultLow - 1, for: o)
+    previewImage.setContentHuggingPriority(.defaultLow - 1, for: o)
+}
         let previewFrame = InkPanelView(fill: InkNS.key, stroke: InkNS.ink, lineWidth: 1.25, radius: 4)
         let divider = InkPanelView(fill: InkNS.rule)
 
@@ -400,6 +420,8 @@ final class ClipboardPicker: NSObject, NSTableViewDataSource, NSTableViewDelegat
             v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v)
         }
         NSLayoutConstraint.activate([
+            root.widthAnchor.constraint(equalToConstant: 860),
+            root.heightAnchor.constraint(equalToConstant: 500),
             header.topAnchor.constraint(equalTo: root.topAnchor, constant: 2),
             header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 2),
             header.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -2),
@@ -559,6 +581,15 @@ final class ClipboardPicker: NSObject, NSTableViewDataSource, NSTableViewDelegat
         table.selectRowIndexes([url.lastPathComponent.contains("edit") ? 4 : 1], byExtendingSelection: false)
         updatePreview()
         if url.lastPathComponent.contains("edit") { startEdit() }
+        if url.lastPathComponent.contains("image") {
+            // A full Retina screenshot's worth of pixels: the preview must not grow the panel.
+            table.selectRowIndexes([5], byExtendingSelection: false)
+            updatePreview()
+            let big = NSImage(size: NSSize(width: 3456, height: 2234), flipped: false) { r in
+                NSColor.systemTeal.setFill(); r.fill(); return true
+            }
+            previewImage.image = big
+        }
         guard let v = panel.contentView else { return }
         v.appearance = NSAppearance(named: url.lastPathComponent.contains("dark") ? .darkAqua : .aqua)
         v.layoutSubtreeIfNeeded()
