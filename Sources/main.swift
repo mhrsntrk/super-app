@@ -65,6 +65,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 HUD.render("Microphone On", symbol: "mic.fill", tint: nil, detail: "MacBook Pro Microphone",
                            appearance: dark ? .darkAqua : .aqua, to: URL(fileURLWithPath: "\(dir)/hud-on-\(sfx).png"))
             }
+            if let f = try? FileManager.default.contentsOfDirectory(atPath: "\(NSHomeDirectory())/Developer/super-app/docs/media").first(where: { $0.hasSuffix(".png") }),
+               let d = FileManager.default.contents(atPath: "\(NSHomeDirectory())/Developer/super-app/docs/media/\(f)") {
+                for a in [NSAppearance.Name.aqua, .darkAqua] { ScreenshotToast.shared.render(data: d, appearance: a, to: dir) }
+            }
             log("rendered panels to \(dir)")
         }
         if CommandLine.arguments.contains("--test-mic") {

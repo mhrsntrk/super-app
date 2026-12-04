@@ -28,12 +28,27 @@ enum TestRunner {
         shrinking()
         syncMerge()
         syncObserver()
+        screenshotNames()
         windowsMath()
         gestureRecognizer()
         await shelfActions()
         extraTests()
         print("\n\(passes) passed, \(failures) failed")
         return failures == 0 ? 0 : 1
+    }
+
+    // MARK: Screenshot save names
+
+    static func screenshotNames() {
+        section("Screenshot save names")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("superapp-test-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let a = ScreenshotToast.freeName(in: dir, base: "Shot", ext: "png")
+        check("first save keeps the name", a.lastPathComponent == "Shot.png")
+        FileManager.default.createFile(atPath: a.path, contents: Data())
+        let b = ScreenshotToast.freeName(in: dir, base: "Shot", ext: "png")
+        check("second save never overwrites", b.lastPathComponent == "Shot 2.png", b.lastPathComponent)
     }
 
     // MARK: Sync observer

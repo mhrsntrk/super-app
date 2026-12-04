@@ -48,9 +48,11 @@ func run(_ capture: Capture) {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
     p.arguments = args
+    let before = NSPasteboard.general.changeCount
     p.terminationHandler = { proc in
         if proc.terminationStatus != 0 { log("capture exited \(proc.terminationStatus)") }
         if let file { finishCapture(file) }
+        else { DispatchQueue.main.async { toolbarCaptureFinished(since: before) } }
     }
     do { try p.run() } catch { log("capture failed: \(error)") }
 }
@@ -88,8 +90,19 @@ func finishCapture(_ url: URL) {
            let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int {
             detail = "\(w)×\(h) · " + detail
         }
-        HUD.show("Screenshot Copied", symbol: "camera.viewfinder", detail: detail)
+        ScreenshotToast.shared.show(data: data, fileURL: fileURL, fileExtension: fileURL.pathExtension, detail: detail)
     }
+}
+
+/// The toolbar copies straight to the clipboard (or records a video to its own folder).
+/// When it left an image on the clipboard, offer the same card.
+private func toolbarCaptureFinished(since change: Int) {
+    let pb = NSPasteboard.general
+    guard pb.changeCount != change, let data = pb.data(forType: .png) ?? pb.data(forType: .tiff),
+          let rep = NSBitmapImageRep(data: data) else { return }
+    let png = pb.data(forType: .png) ?? rep.representation(using: .png, properties: [:]) ?? data
+    ScreenshotToast.shared.show(data: png, fileURL: nil, fileExtension: "png",
+                                detail: "\(rep.pixelsWide)×\(rep.pixelsHigh) · " + ImageShrink.size(png.count))
 }
 
 private func pruneScreenshots() {
