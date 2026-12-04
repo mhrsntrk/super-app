@@ -24,7 +24,18 @@ final class Updates {
     enum State: Equatable { case idle, downloading(String), ready(String), failed(String) }
 
     private(set) var available: Release?
-    private(set) var state: State = .idle { didSet { onChange?() } }
+    private(set) var state: State = .idle {
+        didSet { onChange?(); NotificationCenter.default.post(name: .updatesChanged, object: nil) }
+    }
+    /// When a staged update is ready and Super App quits, install it then.
+    var installOnQuit: Bool {
+        get { defaults.object(forKey: "Updates.installOnQuit") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "Updates.installOnQuit") }
+    }
+    private(set) var lastChecked: Date? {
+        get { defaults.object(forKey: "Updates.lastChecked") as? Date }
+        set { defaults.set(newValue, forKey: "Updates.lastChecked") }
+    }
     private var staged: URL?
     private var installing = false
     private var timer: Timer?
@@ -75,6 +86,7 @@ final class Updates {
     }
 
     private func handle(_ release: Release?, userInitiated: Bool) {
+        if release != nil { lastChecked = Date() }
         guard let r = release else {
             if userInitiated { HUD.show("Could Not Check for Updates", symbol: "exclamationmark.triangle.fill", tint: .systemOrange) }
             return
@@ -213,7 +225,7 @@ final class Updates {
     func installAndRelaunch() { install(relaunch: true) }
 
     /// Called from applicationWillTerminate: a staged update goes in on a normal quit.
-    func installOnQuitIfReady() { if !installing { install(relaunch: false, quitting: true) } }
+    func installOnQuitIfReady() { if !installing, installOnQuit { install(relaunch: false, quitting: true) } }
 
     private func install(relaunch: Bool, quitting: Bool = false) {
         guard isReady, let app = staged, !installing else { return }
@@ -232,6 +244,10 @@ final class Updates {
         do { try p.run() } catch { installing = false; return log("updates: could not start installer") }
         if !quitting { NSApp.terminate(nil) }
     }
+}
+
+extension Notification.Name {
+    static let updatesChanged = Notification.Name("SuperApp.updatesChanged")
 }
 
 @discardableResult

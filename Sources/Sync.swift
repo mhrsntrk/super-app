@@ -62,7 +62,7 @@ final class SettingsSync {
 
     func isSynced(_ key: String) -> Bool {
         key.hasPrefix("Module.") || key.hasPrefix("Hotkey.") || key.hasPrefix("Gesture.") || key.hasPrefix("CheatSheet.") ||
-            ["Color.format", "KeepAwake.display", "Layouts.autoRemember", "Selection.trigger", "Shelf.iCloud", "Updates.check"].contains(key)
+            ["Color.format", "KeepAwake.display", "Layouts.autoRemember", "Selection.trigger", "Shelf.iCloud", "Updates.check", "Updates.installOnQuit"].contains(key)
     }
 
     func snapshot() -> [String: String] {

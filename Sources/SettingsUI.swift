@@ -54,19 +54,19 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 enum SettingsPage: String, CaseIterable, Identifiable {
     case shortcuts = "Shortcuts", gestures = "Gestures", cheatSheet = "Cheat Sheet"
     case windows = "Windows & Layouts", capture = "Capture & Scan", clipboard = "Clipboard", shelf = "Shelf & Text", utilities = "Utilities"
-    case permissions = "Permissions", sync = "iCloud Sync"
+    case permissions = "Permissions", sync = "iCloud Sync", updates = "Updates"
     var id: String { rawValue }
     var symbol: String {
         switch self {
         case .shortcuts: "command"; case .gestures: "hand.draw"; case .cheatSheet: "list.bullet.rectangle"
         case .windows: "rectangle.split.2x1"; case .capture: "qrcode.viewfinder"; case .clipboard: "list.clipboard"; case .shelf: "tray.full"
-        case .utilities: "mic"; case .permissions: "lock.shield"; case .sync: "icloud"
+        case .utilities: "mic"; case .permissions: "lock.shield"; case .sync: "icloud"; case .updates: "arrow.down.circle"
         }
     }
     static let groups: [(String, [SettingsPage])] = [
         ("Controls", [.shortcuts, .gestures, .cheatSheet]),
         ("Features", [.windows, .capture, .clipboard, .shelf, .utilities]),
-        ("System", [.permissions, .sync]),
+        ("System", [.permissions, .sync, .updates]),
     ]
 }
 
@@ -77,7 +77,7 @@ final class SettingsModel: ObservableObject {
     @Published var tick = 0
     private var observers: [Any] = []
     init() {
-        for name in [UserDefaults.didChangeNotification, .hotkeysChanged] {
+        for name in [UserDefaults.didChangeNotification, .hotkeysChanged, .updatesChanged] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 self?.tick &+= 1
             })
@@ -122,6 +122,7 @@ struct SettingsRoot: View {
         case .utilities: UtilitiesPage(model: model)
         case .permissions: PermissionsPage(model: model)
         case .sync: SyncPage(model: model)
+        case .updates: UpdatesPage(model: model)
         }
     }
 }
@@ -697,6 +698,68 @@ struct PermissionsPage: View {
             }
         }
         .padding(.vertical, 12)
+        .overlay(alignment: .bottom) { Rectangle().fill(Ink.rule).frame(height: 1) }
+    }
+}
+
+struct UpdatesPage: View {
+    @ObservedObject var model: SettingsModel
+    var body: some View {
+        let _ = model.tick
+        let u = Updates.shared
+        VStack(alignment: .leading, spacing: 0) {
+            PageHeader(title: "Updates", subtitle: "New versions come from GitHub and install in place.")
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(headline(u)).font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle({ if case .failed = u.state { return Ink.redText } else { return Ink.ink } }())
+                    Text("Version \(u.current)" + (u.lastChecked.map { " · checked \($0.formatted(.relative(presentation: .named)))" } ?? ""))
+                        .font(.system(size: 12)).foregroundStyle(Ink.soft)
+                }
+                Spacer()
+                switch u.state {
+                case .ready(let v): Button("Install \(v) and Relaunch") { u.installAndRelaunch() }.keyboardShortcut(.defaultAction)
+                case .downloading: ProgressView().controlSize(.small)
+                case .failed: Button("Download from GitHub") { if let a = u.available { NSWorkspace.shared.open(a.dmg ?? a.page) } }
+                case .idle: Button("Check Now") { u.check(userInitiated: true) }
+                }
+            }
+            .padding(.vertical, 12)
+            SectionTitle(text: "Automatically")
+            switchRow("Check for updates daily", "Reads the latest release from github.com/mhrsntrk/super-app once a day and downloads it when it is newer.",
+                      Binding(get: { _ = model.tick; return u.enabled }, set: { u.enabled = $0; model.tick += 1 }))
+            switchRow("Install when Super App quits", "A downloaded update goes in the next time you quit, instead of waiting for you to choose Install.",
+                      Binding(get: { _ = model.tick; return u.installOnQuit }, set: { u.installOnQuit = $0; model.tick += 1 }))
+            SectionTitle(text: "What is checked")
+            Note(text: "An update is installed only if it is signed by the same Developer ID team as this copy, the signature is valid and Gatekeeper accepts it. Anything else is discarded and you get a download link instead. Permissions carry over.")
+                .padding(.top, 8)
+            HStack {
+                Button("Release Notes") { NSWorkspace.shared.open(URL(string: "https://github.com/\(Updates.repo)/releases")!) }
+                Spacer()
+            }
+            .padding(.top, 12)
+        }
+    }
+
+    private func headline(_ u: Updates) -> String {
+        switch u.state {
+        case .ready(let v): return "Super App \(v) is ready to install"
+        case .downloading(let v): return "Downloading Super App \(v)…"
+        case .failed(let v): return "Super App \(v) could not be installed automatically"
+        case .idle: return u.lastChecked == nil ? "Not checked yet" : "Super App is up to date"
+        }
+    }
+
+    private func switchRow(_ title: String, _ detail: String, _ on: Binding<Bool>) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.ink)
+                Text(detail).font(.system(size: 12)).foregroundStyle(Ink.soft).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 12)
+            InkToggle(title: title, isOn: on)
+        }
+        .padding(.vertical, 8)
         .overlay(alignment: .bottom) { Rectangle().fill(Ink.rule).frame(height: 1) }
     }
 }
