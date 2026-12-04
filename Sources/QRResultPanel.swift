@@ -101,7 +101,7 @@ final class QRResultPanel: NSObject, NSWindowDelegate {
             onDone: { [weak self] in self?.close() }))
         p.center()
         panel = p
-        NSApp.activate()
+        bringAppToFront()
         p.makeKeyAndOrderFront(nil)
     }
 

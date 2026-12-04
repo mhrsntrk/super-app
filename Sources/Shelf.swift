@@ -170,7 +170,7 @@ final class ShelfStore: ObservableObject {
             a.messageText = "Copy \(ImageShrink.size(total)) to the iCloud shelf?"
             a.informativeText = "Everything on the shelf syncs to your other Macs through iCloud Drive."
             a.addButton(withTitle: "Copy"); a.addButton(withTitle: "Cancel")
-            NSApp.activate()
+            bringAppToFront()
             guard a.runModal() == .alertFirstButtonReturn else { return }
         }
         addQueue.async { [self] in
@@ -241,7 +241,7 @@ final class ShelfStore: ObservableObject {
         a.messageText = "Move all \(items.count) shelf items to the Trash?"
         a.informativeText = inICloud ? "They are removed from the shelf on your other Macs too. You can get them back from the Trash." : "You can get them back from the Trash."
         a.addButton(withTitle: "Move to Trash"); a.addButton(withTitle: "Cancel")
-        NSApp.activate()
+        bringAppToFront()
         guard a.runModal() == .alertFirstButtonReturn else { return }
         trash(items)
     }

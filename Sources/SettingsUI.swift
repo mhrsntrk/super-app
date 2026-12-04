@@ -28,12 +28,22 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
     func show(_ page: SettingsPage? = nil) {
         if let page { SettingsModel.shared.page = page }
         if window?.isVisible != true { window?.center() }
-        NSApp.activate()
-        showWindow(nil)
-        window?.makeKeyAndOrderFront(nil)
+        // After the status menu has finished closing, or the activation is lost to the app below.
+        DispatchQueue.main.async { [weak self] in
+            // A menu-bar-only app is not allowed to take focus; as a regular app (Dock icon while
+            // Settings is open, like most menu-bar apps) it is.
+            if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+            bringAppToFront()
+            self?.showWindow(nil)
+            self?.window?.orderFrontRegardless()
+            self?.window?.makeKeyAndOrderFront(nil)
+        }
     }
 
-    func windowWillClose(_ notification: Notification) { RecorderState.shared.recordingID = nil }
+    func windowWillClose(_ notification: Notification) {
+        RecorderState.shared.recordingID = nil
+        NSApp.setActivationPolicy(.accessory)   // back to menu bar only
+    }
     /// Switching away (another app, minimise) ends a recording, so hotkeys never stay off.
     func windowDidResignKey(_ notification: Notification) { RecorderState.shared.recordingID = nil }
     func windowDidMiniaturize(_ notification: Notification) { RecorderState.shared.recordingID = nil }

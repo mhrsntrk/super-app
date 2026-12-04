@@ -439,7 +439,7 @@ struct ShelfActionBar: View {
         let f = NSTextField(string: "{name}-{n}"); f.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
         a.accessoryView = f
         a.addButton(withTitle: "Rename"); a.addButton(withTitle: "Cancel")
-        NSApp.activate()
+        bringAppToFront()
         guard a.runModal() == .alertFirstButtonReturn else { return }
         let pattern = f.stringValue
         go { ShelfAction.rename($0, pattern: pattern, in: store) }
@@ -448,7 +448,7 @@ struct ShelfActionBar: View {
     private func chooseFolder() {
         let p = NSOpenPanel()
         p.canChooseDirectories = true; p.canChooseFiles = false; p.prompt = "Copy Here"
-        NSApp.activate()
+        bringAppToFront()
         guard p.runModal() == .OK, let u = p.url else { return }
         go { ShelfAction.send($0, to: u) }
     }

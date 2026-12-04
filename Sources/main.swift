@@ -572,7 +572,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func rescan() { startDevices() }
     @objc func openLog() { NSWorkspace.shared.open(logURL) }
     @objc func about() {
-        NSApp.activate()
+        bringAppToFront()
         NSApp.orderFrontStandardAboutPanel(nil)
     }
     @objc func openAccessibility() {

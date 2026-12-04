@@ -91,3 +91,12 @@ func log(_ msg: String) {
         }
     }
 }
+
+/// Bring Super App's windows forward. The cooperative `NSApp.activate()` is refused when the
+/// frontmost app has not yielded (always the case from a menu-bar app), which left windows behind.
+@available(macOS, deprecated: 14.0)
+private func forceActivate() { NSApp.activate(ignoringOtherApps: true) }
+
+func bringAppToFront() {
+    forceActivate()
+}
