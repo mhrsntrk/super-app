@@ -81,15 +81,14 @@ through your own iCloud Drive: the settings file and items you drop on the shelf
 
 1. Download the DMG from [Releases](https://github.com/mhrsntrk/super-app/releases/latest), open it
    and drag Super App onto Applications.
-2. Launch it. A pixel S badge appears in the menu bar, outlined while in dry run.
-3. Grant permissions from **Settings › Permissions**: Accessibility (gestures, windows, paste-back,
-   selection actions) and Screen Recording (screenshots, text and QR capture, pin).
-4. Use it in dry run for a while. Gestures and shortcuts are recognised and written to
-   `~/Library/Logs/SuperApp.log` instead of acting.
-5. Switch over one app at a time: turn off its triggers or quit it, then turn the matching module
-   on in Super App. Keep macOS's own 3-finger gestures off in System Settings › Trackpad, or both
-   fire.
-6. Choose **Live** at the bottom of the settings sidebar.
+2. Launch it. A setup window walks you through four steps: what it covers, the two permissions
+   (Accessibility for gestures, windows, paste-back and selection actions; Screen Recording for
+   screenshots, text and QR capture, pin), which features to turn on (it spots BetterTouchTool,
+   Rectangle Pro, CleanShot X and Paste if they are running and offers to quit them), and Live or
+   Dry Run. Reopen it any time from the menu: **Setup Guide…**
+3. A pixel S badge stays in the menu bar, outlined while in dry run. In dry run, gestures and
+   shortcuts are recognised and written to `~/Library/Logs/SuperApp.log` instead of acting.
+4. Keep macOS's own 3-finger gestures off in System Settings › Trackpad, or both fire.
 
 Hold ⌘ on its own for a second at any time to see every active shortcut and gesture.
 

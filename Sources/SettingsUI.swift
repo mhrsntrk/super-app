@@ -42,7 +42,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         RecorderState.shared.recordingID = nil
-        NSApp.setActivationPolicy(.accessory)   // back to menu bar only
+        DispatchQueue.main.async { refreshActivationPolicy() }   // menu bar only once no window is left
     }
     /// Switching away (another app, minimise) ends a recording, so hotkeys never stay off.
     func windowDidResignKey(_ notification: Notification) { RecorderState.shared.recordingID = nil }

@@ -16,7 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.autoenablesItems = false
         item.menu = menu
         item.button?.toolTip = "Super App"
-        if !AXIsProcessTrusted() {
+        let firstRun = SetupWindow.shouldShowOnLaunch
+        if !AXIsProcessTrusted(), !firstRun {   // on a first run the setup window asks instead
             let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
             _ = AXIsProcessTrustedWithOptions(opts)
         }
@@ -48,6 +49,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try? FileManager.default.removeItem(at: dst); try? FileManager.default.copyItem(at: src, to: dst)
             DispatchQueue.global().async { finishCapture(dst) }
         }
+        if firstRun, !CommandLine.arguments.contains("--run-tests"), !CommandLine.arguments.contains(where: { $0.hasPrefix("--render") }) {
+            SetupWindow.shared.show()
+        }
+        if let i = CommandLine.arguments.firstIndex(of: "--render-setup"), i + 1 < CommandLine.arguments.count {
+            renderSetup(to: CommandLine.arguments[i + 1])
+        }
+        if CommandLine.arguments.contains("--open-setup") { SetupWindow.shared.show() }
         if CommandLine.arguments.contains("--open-settings") { SettingsWindow.shared.show() }
         if let i = CommandLine.arguments.firstIndex(of: "--test-shelf"), i + 1 < CommandLine.arguments.count {
             Task { await shelfSelfTest(renderTo: CommandLine.arguments[i + 1]) }
@@ -89,6 +97,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Renders every settings page (light and dark) and the cheat sheet to PNGs in `dir`.
+    func renderSetup(to dir: String) {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let saved = SetupModel.shared.step
+        for step in SetupStep.allCases {
+            SetupModel.shared.step = step
+            for (suffix, a) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                let host = NSHostingView(rootView: SetupRoot())
+                host.frame = NSRect(x: 0, y: 0, width: 720, height: 660)
+                let w = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+                w.contentView = host
+                host.appearance = NSAppearance(named: a)
+                host.layoutSubtreeIfNeeded()
+                guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/setup-\(step.rawValue + 1)-\(step.title)-\(suffix).png"))
+            }
+        }
+        SetupModel.shared.step = saved
+    }
+
     func renderSettings(to dir: String) {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         func snap(_ view: NSView, _ name: String, _ appearance: NSAppearance.Name) {
@@ -278,6 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // App
         menu.addItem(.separator())
         menu.addItem(action("Settings…", #selector(openSettings), symbol: "gearshape", key: ","))
+        menu.addItem(action("Setup Guide…", #selector(openSetup), symbol: "checklist", key: ""))
         let more = NSMenuItem(title: "Quick Settings", action: nil, keyEquivalent: "")
         more.submenu = settingsMenu()
         menu.addItem(more)
@@ -554,6 +583,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func restoreOriginal() { ImageShrink.restoreLastOriginal() }
     @objc func editClipboard() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { ClipboardPicker.shared.showEditingNewest() } }
     @objc func openSettings() { SettingsWindow.shared.show() }
+    @objc func openSetup() { SetupModel.shared.step = .welcome; SetupWindow.shared.show() }
     @objc func saveLayout() { Layouts.shared.save(pinned: true) }
     @objc func restoreLayout() { Layouts.shared.restore() }
     @objc func toggleAutoRemember() { Layouts.shared.autoRemember.toggle() }
