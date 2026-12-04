@@ -37,12 +37,21 @@ enum ShelfAction {
         return done == 0 ? "Nothing got smaller" : "Shrunk \(done) item\(done == 1 ? "" : "s"), saved \(ImageShrink.size(saved))"
     }
 
-    /// Recompresses the images inside a PDF with the same Quartz filter Preview's "Reduce File Size" uses
-    /// (JPEG 0.7, about 144 dpi, longest side 2400 px). Text and vector art stay as they are.
+    /// Image settings for PDF shrink. Gentler than Preview's "Reduce File Size" (JPEG 0.7, 144 dpi,
+    /// 2400 px), which visibly softens screenshots and scans: high-quality JPEG at about 220 dpi.
+    static let pdfShrinkQuality = 0.85, pdfShrinkDPI = 220, pdfShrinkMaxPixels = 3500
+
+    /// Recompresses the images inside a PDF with a Quartz filter. Text and vector art stay as they are.
     /// PDFKit's own `optimizeImagesForScreen`/`saveImagesAsJPEG` options change nothing on current macOS.
     static func shrinkPDF(_ src: URL, to out: URL) -> Bool {
+        let props: [String: Any] = [
+            "Name": "Super App Shrink", "FilterType": 1, "Domains": ["Applications": true],
+            "FilterData": ["ColorSettings": ["ImageSettings": [
+                "Compression Quality": pdfShrinkQuality, "ImageCompression": "ImageJPEGCompress",
+                "ImageScaleSettings": ["ImageResolution": pdfShrinkDPI, "ImageScaleInterpolate": true,
+                                       "ImageSizeMax": pdfShrinkMaxPixels, "ImageSizeMin": 0]]]]]
         guard let doc = PDFDocument(url: src), !doc.isEncrypted,   // never drop encryption
-              let filter = QuartzFilter(url: URL(fileURLWithPath: "/System/Library/Filters/Reduce File Size.qfilter")) else { return false }
+              let filter = QuartzFilter(properties: props) else { return false }
         // Through PDFKit, so links, annotations and the outline survive.
         if doc.write(to: out, withOptions: [PDFDocumentWriteOption(rawValue: "QuartzFilter"): filter]) { return true }
         // Fallback: redraw the pages into a filtered context (pages only).
