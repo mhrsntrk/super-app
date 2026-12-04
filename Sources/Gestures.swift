@@ -155,6 +155,8 @@ struct Recognizer {
     var wobble = false
     var lastCount = 0, droppedFromMax = false
     var maxSize: Float = 0
+    /// Exactly the gesture's finger count is down on a trackpad: macOS would scroll the page meanwhile.
+    var holdsScroll = false
 
     init(profile: Profile) { self.profile = profile }
     mutating func reset() { self = Recognizer(profile: profile) }
@@ -168,6 +170,7 @@ struct Recognizer {
         let n = touching.count
         for t in touching { maxSize = max(maxSize, t.size) }
 
+        holdsScroll = p.fingers == 3 && n == p.fingers && maxFingers <= p.fingers
         if n == 0 {
             defer { reset() }
             guard active else { return nil }
@@ -234,6 +237,8 @@ private let contactCallback: MTContactCallbackFunction = { device, fingers, n, t
     if var r = recognizers[key] {
         hit = r.frame(fingers, count: Int(n), time: time)
         recognizers[key] = r
+        // Frames arrive every few ms while touching; the hold lapses shortly after the fingers lift.
+        if r.holdsScroll, active(.gestures), !isDryRun { scrollHeldUntil = ProcessInfo.processInfo.systemUptime + 0.12 }
     }
     lock.unlock()
     if let (g, d, start) = hit {
@@ -276,10 +281,12 @@ func startDevices() {
         MTRegisterContactFrameCallback(dev, contactCallback)
         MTDeviceStart(dev, 0)
     }
+    ScrollGuard.start()
     log("devices: " + deviceInfo.map { "\($0.isMouse ? "mouse" : "trackpad")(family \($0.family))" }.joined(separator: ", "))
 }
 
 func stopDevices() {
+    ScrollGuard.stop()
     for dev in devices {
         MTUnregisterContactFrameCallback(dev, contactCallback)
         MTDeviceStop(dev)
@@ -326,5 +333,54 @@ func watchDevices() {
     NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { e in
         lastButtonPress = e.timestamp
         return e
+    }
+}
+
+// MARK: - Scroll guard
+
+/// Uptime until which scroll events are swallowed (three fingers on the trackpad). Guarded by `lock`.
+private var _scrollHeldUntil = 0.0
+var scrollHeldUntil: Double {
+    get { lock.lock(); defer { lock.unlock() }; return _scrollHeldUntil }
+    set { _scrollHeldUntil = newValue }   // written inside the contact callback, which holds `lock`
+}
+
+/// macOS turns a three-finger vertical swipe into page scrolling as well. While three fingers are down
+/// (and for the momentum that follows), scroll events are dropped so only the gesture acts.
+enum ScrollGuard {
+    private static var tap: CFMachPort?
+    private static var source: CFRunLoopSource?
+    /// Last time a scroll was dropped: momentum events after it belong to the same swipe.
+    private static var lastDropped = 0.0
+
+    static func start() {
+        guard tap == nil, AXIsProcessTrusted() else { return }
+        let mask = CGEventMask(1 << CGEventType.scrollWheel.rawValue)
+        guard let t = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+                                        eventsOfInterest: mask, callback: { _, type, event, _ in
+            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                if let t = ScrollGuard.tap { CGEvent.tapEnable(tap: t, enable: true) }
+                return Unmanaged.passUnretained(event)
+            }
+            return ScrollGuard.shouldDrop(event) ? nil : Unmanaged.passUnretained(event)
+        }, userInfo: nil) else { return log("scroll guard: event tap unavailable") }
+        tap = t
+        source = CFMachPortCreateRunLoopSource(nil, t, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: t, enable: true)
+    }
+
+    static func stop() {
+        if let t = tap { CGEvent.tapEnable(tap: t, enable: false) }
+        if let s = source { CFRunLoopRemoveSource(CFRunLoopGetMain(), s, .commonModes) }
+        tap = nil; source = nil
+    }
+
+    static func shouldDrop(_ e: CGEvent) -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        if now < scrollHeldUntil { lastDropped = now; return true }
+        let momentum = e.getIntegerValueField(.scrollWheelEventMomentumPhase) != 0
+        if momentum, now - lastDropped < 1.0 { lastDropped = now; return true }
+        return false
     }
 }

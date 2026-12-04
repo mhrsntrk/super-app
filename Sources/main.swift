@@ -190,6 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if active(.snapping) { snapper.start() } else { snapper.stop() }
         Clipboard.shared.sync()
         Layouts.shared.sync()
+        ScrollGuard.start()   // idempotent; picks up Accessibility granted after launch
         ShelfStore.shared.relocateIfNeeded()
         updateIcon()
     }

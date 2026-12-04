@@ -241,6 +241,26 @@ enum TestRunner {
         for k in 0..<5 { let dx = Float(k) * 0.008; flick.append(row([0.4 + dx, 0.5 + dx, 0.6 + dx], 0.5, [4, 4, 4])) }
         flick.insert(row([0.42, 0.52], 0.5, [4, 4]), at: 2)
         check("flick with a dropped contact is not a tap", feed(&r, flick + [[]]).isEmpty)
+        // Scroll hold: three fingers down on a trackpad holds page scrolling; two fingers, four, or a mouse never do.
+        func holds(_ profile: Profile, _ frames: [[MTFinger]]) -> Bool {
+            var r = Recognizer(profile: profile); var any = false
+            for var f in frames {
+                _ = f.withUnsafeMutableBufferPointer { r.frame($0.baseAddress, count: $0.count, time: 1) }
+                any = any || r.holdsScroll
+            }
+            return any
+        }
+        check("3 fingers hold page scroll", holds(trackpadProfile, [row([0.4, 0.5, 0.6], 0.5, [4, 4, 4])]))
+        check("2-finger scroll is left alone", !holds(trackpadProfile, [row([0.4, 0.5], 0.5, [4, 4])]))
+        check("4 fingers are left to macOS", !holds(trackpadProfile, [row([0.3, 0.4, 0.5, 0.6], 0.5, [4, 4, 4, 4]),
+                                                                     row([0.4, 0.5, 0.6], 0.5, [4, 4, 4])]))
+        check("Magic Mouse scroll is left alone", !holds(mouseProfile, [row([0.4, 0.5], 0.5, [4, 4])]))
+        var lifted = Recognizer(profile: trackpadProfile)
+        var f3 = row([0.4, 0.5, 0.6], 0.5, [4, 4, 4])
+        _ = f3.withUnsafeMutableBufferPointer { lifted.frame($0.baseAddress, count: $0.count, time: 1) }
+        var none: [MTFinger] = []
+        _ = none.withUnsafeMutableBufferPointer { lifted.frame($0.baseAddress, count: 0, time: 1.1) }
+        check("lifting releases the hold", !lifted.holdsScroll)
     }
 
     // MARK: Shelf (temp folder)
