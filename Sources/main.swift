@@ -275,7 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Everyday actions, each with its shortcut. Features that are off are left out.
         var added = 0
         for (id, title, symbol) in [("clip.history", "Clipboard History", "list.clipboard"),
-                                    ("cap.area", "Capture Area", "camera.viewfinder"),
+                                    ("cap.toolbar", "Screenshot or Record…", "camera.viewfinder"),
                                     ("scan.text", "Copy Text from Screen", "text.viewfinder"),
                                     ("scan.qr", "Scan QR Code", "qrcode.viewfinder")] {
             if let it = hotkeyAction(id, title, symbol) { menu.addItem(it); added += 1 }
