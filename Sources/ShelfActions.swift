@@ -7,6 +7,7 @@ import AVFoundation
 import CryptoKit
 import ImageIO
 import PDFKit
+import Quartz
 import SwiftUI
 import UniformTypeIdentifiers
 import Vision
@@ -14,7 +15,7 @@ import Vision
 enum ShelfAction {
     // MARK: Shrink
 
-    /// Images via ImageShrink, PDFs via PDFKit image downsampling, videos via HEVC export.
+    /// Images via ImageShrink, PDFs via the system "Reduce File Size" Quartz filter, videos via HEVC export.
     static func shrink(_ items: [ShelfItem], in store: ShelfStore) async -> String {
         var saved = 0, done = 0
         for i in items {
@@ -22,10 +23,9 @@ enum ShelfAction {
             if i.isImage, let data = try? Data(contentsOf: i.url), let r = ImageShrink.shrink(data) {
                 let out = store.uniqueURL(base(i) + "-small." + (r.utType == .jpeg ? "jpg" : "png"))
                 try? r.data.write(to: out); saved += before - r.after; done += 1
-            } else if i.isPDF, let doc = PDFDocument(url: i.url), !doc.isEncrypted {   // never drop encryption
+            } else if i.isPDF {
                 let out = store.uniqueURL(base(i) + "-small.pdf")
-                doc.write(to: out, withOptions: [.saveImagesAsJPEGOption: true, .optimizeImagesForScreenOption: true])
-                if let after = fileSize(out), after < Int(Double(before) * 0.9) { saved += before - after; done += 1 }
+                if shrinkPDF(i.url, to: out), let after = fileSize(out), after < Int(Double(before) * 0.9) { saved += before - after; done += 1 }
                 else { try? FileManager.default.removeItem(at: out) }
             } else if i.isVideo {
                 let out = store.uniqueURL(base(i) + "-small.mp4")
@@ -35,6 +35,27 @@ enum ShelfAction {
             }
         }
         return done == 0 ? "Nothing got smaller" : "Shrunk \(done) item\(done == 1 ? "" : "s"), saved \(ImageShrink.size(saved))"
+    }
+
+    /// Recompresses the images inside a PDF with the same Quartz filter Preview's "Reduce File Size" uses
+    /// (JPEG 0.7, about 144 dpi, longest side 2400 px). Text and vector art stay as they are.
+    /// PDFKit's own `optimizeImagesForScreen`/`saveImagesAsJPEG` options change nothing on current macOS.
+    static func shrinkPDF(_ src: URL, to out: URL) -> Bool {
+        guard let doc = PDFDocument(url: src), !doc.isEncrypted,   // never drop encryption
+              let filter = QuartzFilter(url: URL(fileURLWithPath: "/System/Library/Filters/Reduce File Size.qfilter")) else { return false }
+        // Through PDFKit, so links, annotations and the outline survive.
+        if doc.write(to: out, withOptions: [PDFDocumentWriteOption(rawValue: "QuartzFilter"): filter]) { return true }
+        // Fallback: redraw the pages into a filtered context (pages only).
+        guard let cg = CGPDFDocument(src as CFURL), cg.numberOfPages > 0,
+              let ctx = CGContext(out as CFURL, mediaBox: nil, nil), filter.apply(to: ctx) else { return false }
+        for n in 1...cg.numberOfPages {
+            guard let page = cg.page(at: n) else { continue }
+            var box = page.getBoxRect(.mediaBox)
+            ctx.beginPage(mediaBox: &box); ctx.drawPDFPage(page); ctx.endPage()
+        }
+        ctx.closePDF()
+        filter.remove(from: ctx)
+        return true
     }
 
     private static func exportVideo(_ src: URL, to dst: URL) async -> Bool {

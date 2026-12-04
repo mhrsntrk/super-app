@@ -317,6 +317,29 @@ enum TestRunner {
                 check("clean PDF keeps pages", cleaned.pageCount >= 1)
             } else { check("clean PDF written", false) }
         }
+        // PDF shrink: a page with text and a large lossless photo-like image.
+        let bigPDF = tmp.appendingPathComponent("scan.pdf"), smallPDF = tmp.appendingPathComponent("scan-small.pdf")
+        var box = CGRect(x: 0, y: 0, width: 595, height: 842)
+        if let ctx = CGContext(bigPDF as CFURL, mediaBox: &box, nil),
+           let noise = CGContext(data: nil, width: 1600, height: 1200, bitsPerComponent: 8, bytesPerRow: 0,
+                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) {
+            var seed: UInt32 = 7
+            let px = noise.data!.bindMemory(to: UInt8.self, capacity: noise.bytesPerRow * 1200)
+            for y in 0..<1200 { for x in 0..<(1600 * 4) {
+                seed = seed &* 1103515245 &+ 12345
+                px[y * noise.bytesPerRow + x] = UInt8(truncatingIfNeeded: (x / 4 + y) / 12 + Int(seed >> 28))
+            } }
+            ctx.beginPage(mediaBox: &box)
+            ctx.draw(noise.makeImage()!, in: CGRect(x: 40, y: 300, width: 515, height: 386))
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: "Invoice 4711", attributes: [.font: NSFont.systemFont(ofSize: 18)]))
+            ctx.textPosition = CGPoint(x: 40, y: 760); CTLineDraw(line, ctx)
+            ctx.endPage(); ctx.closePDF()
+        }
+        let before = (try? FileManager.default.attributesOfItem(atPath: bigPDF.path)[.size] as? Int) ?? 0
+        let ok = ShelfAction.shrinkPDF(bigPDF, to: smallPDF)
+        let after = (try? FileManager.default.attributesOfItem(atPath: smallPDF.path)[.size] as? Int) ?? .max
+        check("PDF shrink makes an image-heavy PDF at least 2x smaller", ok && after * 2 < before, "\(before) → \(after)")
+        check("PDF shrink keeps the text as text", PDFDocument(url: smallPDF)?.string?.contains("Invoice 4711") == true)
         check("uniqueURL never reuses a name", store.uniqueURL("shot.png") != store.uniqueURL("shot.png") || !FileManager.default.fileExists(atPath: store.uniqueURL("shot.png").path))
     }
 
