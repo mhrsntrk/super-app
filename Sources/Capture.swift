@@ -2,6 +2,7 @@
 // tool and copies the result to the clipboard. Needs Screen Recording permission.
 
 import AppKit
+import ImageIO
 
 enum Capture: String, CaseIterable {
     case fullscreen = "Capture screen"
@@ -11,7 +12,7 @@ enum Capture: String, CaseIterable {
     /// Full screen and area go to a file first (see `finish`); the toolbar can record video, so it keeps `-c`.
     func arguments(file: URL?) -> [String] {
         switch self {
-        case .fullscreen: return ["-x", "-D", "\(displayIndexUnderCursor())", file!.path]
+        case .fullscreen: return ["-D", "\(displayIndexUnderCursor())", file!.path]
         case .area: return ["-i", file!.path]
         case .allInOne: return ["-i", "-U", "-c"]
         }
@@ -80,6 +81,14 @@ func finishCapture(_ url: URL) {
         if type != .png { item.setDataProvider(LazyImageProvider.shared(for: data), forTypes: [.png, .tiff]) }
         item.setString(fileURL.absoluteString, forType: .fileURL)
         pb.writeObjects([item])
+        // screencapture plays the shutter; this says where it went.
+        var detail = ImageShrink.size(data.count)
+        if let src = CGImageSourceCreateWithData(data as CFData, nil),
+           let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+           let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int {
+            detail = "\(w)×\(h) · " + detail
+        }
+        HUD.show("Screenshot Copied", symbol: "camera.viewfinder", detail: detail)
     }
 }
 
