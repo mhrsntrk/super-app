@@ -202,6 +202,7 @@ Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 | Settings | `defaults read com.mhrsntrk.superapp` |
 | Clipboard history (encrypted) | `~/Library/Application Support/Super App/Clipboard/` |
 | Originals of shrunk images (last 10) | `~/Library/Application Support/Super App/Originals/` |
+| Screenshots (newest 50) | `~/Library/Application Support/Super App/Screenshots/` |
 | Synced settings | `iCloud Drive/Super App/settings.json` |
 | Shelf | `iCloud Drive/Super App/Shelf/`, or `~/Library/Application Support/Super App/Shelf/` when kept on this Mac |
 | Log (rotated at 1 MB) | `~/Library/Logs/SuperApp.log` |
