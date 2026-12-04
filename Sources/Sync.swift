@@ -12,6 +12,10 @@ import AppKit
 final class SettingsSync {
     static let shared = SettingsSync()
 
+    /// The settings this instance reads and stamps; tests pass a private suite.
+    let store: UserDefaults
+    init(store: UserDefaults = defaults) { self.store = store }
+
     struct Entry: Equatable {
         var v: String?          // nil = tombstone (reset to default)
         var t: Double           // when this value was set; 0 = never changed on that Mac
@@ -23,8 +27,8 @@ final class SettingsSync {
     var fileURL: URL { folder.appendingPathComponent("settings.json") }
 
     var isEnabled: Bool {
-        get { defaults.object(forKey: "Sync.enabled") as? Bool ?? true }
-        set { defaults.set(newValue, forKey: "Sync.enabled"); start() }
+        get { store.object(forKey: "Sync.enabled") as? Bool ?? true }
+        set { store.set(newValue, forKey: "Sync.enabled"); start() }
     }
     /// Checked in the background (touching iCloud Drive can block); assumed available until known.
     private(set) var iCloudDriveAvailable = true
@@ -38,15 +42,15 @@ final class SettingsSync {
         }
     }
 
-    private(set) var lastSynced: Date? { get { defaults.object(forKey: "Sync.last") as? Date } set { defaults.set(newValue, forKey: "Sync.last") } }
-    private(set) var lastSource: String? { get { defaults.string(forKey: "Sync.source") } set { defaults.set(newValue, forKey: "Sync.source") } }
+    private(set) var lastSynced: Date? { get { store.object(forKey: "Sync.last") as? Date } set { store.set(newValue, forKey: "Sync.last") } }
+    private(set) var lastSource: String? { get { store.string(forKey: "Sync.source") } set { store.set(newValue, forKey: "Sync.source") } }
     private(set) var lastError: String?
     var onApply: (() -> Void)?
 
     /// When each synced key last changed on this Mac (tombstones included).
     private var meta: [String: Double] {
-        get { defaults.dictionary(forKey: "Sync.meta") as? [String: Double] ?? [:] }
-        set { defaults.set(newValue, forKey: "Sync.meta") }
+        get { store.dictionary(forKey: "Sync.meta") as? [String: Double] ?? [:] }
+        set { store.set(newValue, forKey: "Sync.meta") }
     }
 
     private var timer: Timer?
@@ -63,7 +67,7 @@ final class SettingsSync {
 
     func snapshot() -> [String: String] {
         var out: [String: String] = [:]
-        for (k, v) in defaults.dictionaryRepresentation() where isSynced(k) {
+        for (k, v) in store.dictionaryRepresentation() where isSynced(k) {
             if let b = v as? Bool { out[k] = b ? "bool:1" : "bool:0" }
             else if let s = v as? String { out[k] = "str:" + s }
             else if let d = v as? Double { out[k] = "dbl:\(d)" }
@@ -139,7 +143,7 @@ final class SettingsSync {
 
     func start() {
         timer?.invalidate(); timer = nil
-        NotificationCenter.default.removeObserver(self, name: UserDefaults.didChangeNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: UserDefaults.didChangeNotification, object: store)
         guard isEnabled else { return }
         lastSnapshot = snapshot()
         refreshAvailability { [weak self] in
@@ -147,21 +151,36 @@ final class SettingsSync {
             if self.iCloudDriveAvailable { self.syncNow() } else { self.lastError = "iCloud Drive is off on this Mac" }
             ShelfStore.shared.relocateIfNeeded()
         }
-        NotificationCenter.default.addObserver(self, selector: #selector(defaultsChanged), name: UserDefaults.didChangeNotification, object: nil)
+        observeChanges()
         timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in self?.syncNow() }
         timer?.tolerance = 10
     }
+
+    /// Stamps local changes. Separate from `start()` so tests can run it without iCloud.
+    func observeChanges() {
+        NotificationCenter.default.removeObserver(self, name: UserDefaults.didChangeNotification, object: store)
+        lastSnapshot = snapshot()
+        NotificationCenter.default.addObserver(self, selector: #selector(defaultsChanged), name: UserDefaults.didChangeNotification, object: store)
+    }
+
+    /// Per-key change times (read-only, for tests).
+    var changeTimes: [String: Double] { meta }
 
     @objc private func defaultsChanged() {
         guard !applying else { return }
         let now = snapshot()
         guard now != lastSnapshot else { return }
         // Stamp each changed or removed key with the time of the change.
+        // Writing `meta` posts this notification again, synchronously: update the snapshot first and
+        // guard re-entry, or the handler recurses until the stack overflows.
+        let before = lastSnapshot
+        lastSnapshot = now
         var m = meta
         let t = Date().timeIntervalSince1970
-        for k in Set(now.keys).union(lastSnapshot.keys) where now[k] != lastSnapshot[k] { m[k] = t }
+        for k in Set(now.keys).union(before.keys) where now[k] != before[k] { m[k] = t }
+        applying = true
         meta = m
-        lastSnapshot = now
+        applying = false
         pushWork?.cancel()
         let w = DispatchWorkItem { [weak self] in self?.syncNow() }
         pushWork = w
@@ -211,11 +230,11 @@ final class SettingsSync {
         for (k, v) in changes {
             // `v` is the new value; nil means the key was reset to default on the other Mac.
             if let s = v {
-                if s.hasPrefix("bool:") { defaults.set(s == "bool:1", forKey: k) }
-                else if s.hasPrefix("str:") { defaults.set(String(s.dropFirst(4)), forKey: k) }
-                else if s.hasPrefix("dbl:"), let d = Double(s.dropFirst(4)) { defaults.set(d, forKey: k) }
+                if s.hasPrefix("bool:") { store.set(s == "bool:1", forKey: k) }
+                else if s.hasPrefix("str:") { store.set(String(s.dropFirst(4)), forKey: k) }
+                else if s.hasPrefix("dbl:"), let d = Double(s.dropFirst(4)) { store.set(d, forKey: k) }
             } else {
-                defaults.removeObject(forKey: k)
+                store.removeObject(forKey: k)
             }
             m[k] = nil   // the value now comes from the file; this Mac did not change it
         }

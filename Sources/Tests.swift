@@ -27,12 +27,34 @@ enum TestRunner {
         captureRules()
         shrinking()
         syncMerge()
+        syncObserver()
         windowsMath()
         gestureRecognizer()
         await shelfActions()
         extraTests()
         print("\n\(passes) passed, \(failures) failed")
         return failures == 0 ? 0 : 1
+    }
+
+    // MARK: Sync observer
+
+    /// Regression: stamping a change wrote to the same defaults, re-posted the change
+    /// notification and recursed until the stack overflowed (every toggle crashed).
+    static func syncObserver() {
+        section("Sync observer")
+        let suite = "superapp.tests.\(UUID().uuidString)"
+        guard let store = UserDefaults(suiteName: suite) else { return check("private defaults suite", false) }
+        defer { store.removePersistentDomain(forName: suite) }
+        let sync = SettingsSync(store: store)
+        sync.observeChanges()
+        store.set(true, forKey: "Module.gestures")
+        check("toggling a synced key returns (no recursion)", true)
+        check("change is stamped", sync.changeTimes["Module.gestures"] != nil)
+        store.removeObject(forKey: "Module.gestures")
+        check("reset keeps a tombstone stamp", sync.changeTimes["Module.gestures"] != nil)
+        store.set("x", forKey: "Unsynced.key")
+        check("unsynced keys are not stamped", sync.changeTimes["Unsynced.key"] == nil)
+        NotificationCenter.default.removeObserver(sync)
     }
 
     // MARK: Transforms
