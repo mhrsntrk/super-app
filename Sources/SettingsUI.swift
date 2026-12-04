@@ -15,6 +15,7 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
                          backing: .buffered, defer: false)
         w.title = "Super App Settings"
         w.titlebarAppearsTransparent = true
+        w.titleVisibility = .hidden   // the sidebar carries the name; a drawn title ran over the divider
         w.minSize = NSSize(width: 820, height: 560)
         w.isReleasedWhenClosed = false
         w.setFrameAutosaveName("SuperAppSettings")
@@ -128,7 +129,7 @@ struct Sidebar: View {
                     Text(statusLine).font(.system(size: 11)).foregroundStyle(Ink.soft)
                 }
             }
-            .padding(.horizontal, 12).padding(.top, 40).padding(.bottom, 12)
+            .padding(.horizontal, 20).padding(.top, 40).padding(.bottom, 12)
 
             ForEach(SettingsPage.groups, id: \.0) { group in
                 Text(group.0)
@@ -157,8 +158,9 @@ struct Sidebar: View {
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
-            Spacer()
-            ModeControl().padding(12)
+            Spacer(minLength: 12)
+            Rectangle().fill(Ink.rule).frame(height: 1)
+            ModeControl().padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 14)
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Ink.console)
@@ -189,20 +191,50 @@ struct Sidebar: View {
     }
 }
 
-/// Live / dry run, and pause, at the foot of the sidebar.
+/// Live / dry run, and pause, at the foot of the sidebar. Same edges and selection fill as the nav rows.
 struct ModeControl: View {
     @ObservedObject var model = SettingsModel.shared
     var body: some View {
         let _ = model.tick
-        VStack(alignment: .leading, spacing: 8) {
-            Picker("Mode", selection: Binding(get: { isDryRun ? 1 : 0 }, set: { isDryRun = $0 == 1; appDelegate?.applyModules() })) {
-                Text("Live").tag(0)
-                Text("Dry Run").tag(1)
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Mode").font(.system(size: 11, weight: .semibold)).foregroundStyle(Ink.soft)
+                .padding(.horizontal, 8)
+            HStack(spacing: 0) {
+                segment("Live", on: !isDryRun) { isDryRun = false }
+                Rectangle().fill(Ink.ink).frame(width: 1)
+                segment("Dry Run", on: isDryRun) { isDryRun = true }
             }
-            .pickerStyle(.segmented).labelsHidden()
-            Button(isEnabled ? "Pause Super App" : "Resume Super App") { isEnabled.toggle(); appDelegate?.applyModules() }
-                .buttonStyle(.borderless).font(.system(size: 12)).foregroundStyle(Ink.soft)
+            .frame(height: 26)
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Ink.ink, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .accessibilityElement(children: .contain).accessibilityLabel("Mode")
+
+            Button { isEnabled.toggle(); appDelegate?.applyModules() } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: isEnabled ? "pause.circle" : "play.circle").frame(width: 16)
+                    Text(isEnabled ? "Pause Super App" : "Resume Super App")
+                    Spacer(minLength: 0)
+                }
+                .font(.system(size: 13)).foregroundStyle(isEnabled ? Ink.ink : Ink.redText)
+                .padding(.horizontal, 8).frame(height: 28).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 2)
         }
+    }
+
+    private func segment(_ title: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button {
+            action(); appDelegate?.applyModules()
+        } label: {
+            Text(title).font(.system(size: 12, weight: on ? .semibold : .regular))
+                .foregroundStyle(on ? Ink.litText : Ink.ink)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(on ? Ink.lit : Ink.key)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
     }
 }
 

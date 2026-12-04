@@ -230,14 +230,18 @@ enum HUD {
         let texts = NSStackView(views: detail == nil ? [title] : [title, sub])
         texts.orientation = .vertical; texts.alignment = .leading; texts.spacing = 2
         let row = NSStackView(views: [icon, texts])
-        row.spacing = 12; row.edgeInsets = NSEdgeInsets(top: 12, left: 16, bottom: 12, right: 28)
+        row.orientation = .horizontal; row.alignment = .centerY; row.spacing = 14
         row.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(row)
-        NSLayoutConstraint.activate([row.topAnchor.constraint(equalTo: card.topAnchor), row.bottomAnchor.constraint(equalTo: card.bottomAnchor),
-                                     row.leadingAnchor.constraint(equalTo: card.leadingAnchor), row.trailingAnchor.constraint(equalTo: card.trailingAnchor)])
-        card.layoutSubtreeIfNeeded()
+        // Padding as explicit constraints: NSStackView edgeInsets were not honoured by fittingSize, so text sat on the outline.
+        NSLayoutConstraint.activate([
+            row.topAnchor.constraint(equalTo: card.topAnchor, constant: 16),
+            row.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16),
+            row.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 20),
+            row.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -24),
+        ])
         let fit = row.fittingSize
-        let size = NSSize(width: ceil(fit.width) + 8, height: ceil(fit.height))
+        let size = NSSize(width: max(240, ceil(fit.width) + 44), height: max(60, ceil(fit.height) + 32))
         let m = NSEvent.mouseLocation
         guard let s = NSScreen.screens.first(where: { NSMouseInRect(m, $0.frame, false) }) ?? NSScreen.main ?? NSScreen.screens.first else { return }
         p.setFrame(NSRect(x: s.frame.midX - size.width / 2, y: s.visibleFrame.minY + 90, width: size.width, height: size.height), display: true)

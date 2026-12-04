@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Build "Super App.app" and optionally install it to ~/Applications.
+# Build "Super App.app" and optionally install it to /Applications.
 set -euo pipefail
 cd "${0:A:h}"
 
@@ -22,8 +22,8 @@ codesign --force --options runtime --sign "$SIGN_ID" "$APP"
 if [[ "${1:-}" == "install" ]]; then
   pkill -x SuperApp 2>/dev/null || true
   pkill -x Swipes 2>/dev/null || true
-  rm -rf ~/Applications/Swipes.app "$HOME/Applications/Super App.app"
-  mkdir -p ~/Applications
-  cp -R "$APP" ~/Applications/
-  echo "Installed ~/Applications/Super App.app"
+  rm -rf /Applications/Swipes.app "/Applications/Super App.app"
+  rm -rf "$HOME/Applications/Super App.app" "$HOME/Applications/Swipes.app"   # older installs lived here
+  cp -R "$APP" /Applications/
+  echo "Installed /Applications/Super App.app"
 fi

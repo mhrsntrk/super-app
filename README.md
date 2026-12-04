@@ -231,7 +231,7 @@ No Xcode project and no dependencies: one `swiftc` call over `Sources/`.
 
 ```sh
 ./build.sh                  # build/Super App.app, signed ad-hoc
-./build.sh install          # and copy it to ~/Applications
+./build.sh install          # and copy it to /Applications
 "build/Super App.app/Contents/MacOS/SuperApp" --run-tests
 ```
 

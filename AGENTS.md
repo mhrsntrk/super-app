@@ -9,7 +9,7 @@ Also readable as `CLAUDE.md`; the file is symlinked so both conventions find it.
 
 ```sh
 ./build.sh                       # build/Super App.app (ad-hoc unless .env.notary sets SIGN_ID)
-./build.sh install               # and copy to ~/Applications
+./build.sh install               # and copy to /Applications
 "build/Super App.app/Contents/MacOS/SuperApp" --run-tests   # must print "0 failed"
 RELEASE_NOTES="..." ./release.sh # notarized DMG + GitHub release; bump CFBundleShortVersionString first
 ```
