@@ -1,7 +1,15 @@
-// Update check against GitHub Releases, and pointers to crash reports.
-// The check reads one public JSON document; nothing is downloaded or installed automatically.
+// Updates from GitHub Releases, installed in place.
+//
+// A daily check reads the latest release. When it is newer, the DMG is downloaded in the
+// background, mounted read-only, and its app copied to a staging folder. The staged app must be
+// signed by the same Developer ID team as the running app (Apple-anchored certificate chain) and
+// pass Gatekeeper, or it is thrown away. Then: "Install Update and Relaunch" in the menu, or it
+// installs by itself when Super App quits. A small shell script waits for this process to exit,
+// swaps the bundle (rolling back on failure) and reopens it. Same team and bundle id, so the
+// Accessibility and Screen Recording grants carry over.
 
 import AppKit
+import Security
 
 final class Updates {
     static let shared = Updates()
@@ -12,11 +20,20 @@ final class Updates {
         set { defaults.set(newValue, forKey: "Updates.check"); schedule() }
     }
 
-    private(set) var available: (version: String, page: URL, dmg: URL?)?
+    struct Release: Equatable { let version: String; let page: URL; let dmg: URL?; let notes: String }
+    enum State: Equatable { case idle, downloading(String), ready(String), failed(String) }
+
+    private(set) var available: Release?
+    private(set) var state: State = .idle { didSet { onChange?() } }
+    private var staged: URL?
+    private var installing = false
     private var timer: Timer?
+    private let queue = DispatchQueue(label: "superapp.updates", qos: .utility)
     var onChange: (() -> Void)?
 
     var current: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
+    static let stagingRoot = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("com.mhrsntrk.superapp/Updates", isDirectory: true)
 
     func schedule() {
         timer?.invalidate(); timer = nil
@@ -35,6 +52,15 @@ final class Updates {
         return false
     }
 
+    /// Pure: the GitHub "latest release" document as a release, nil when it is unusable.
+    static func parse(_ doc: [String: Any]) -> Release? {
+        guard let tag = (doc["tag_name"] as? String)?.trimmingCharacters(in: CharacterSet(charactersIn: "v")),
+              let page = (doc["html_url"] as? String).flatMap(URL.init(string:)) else { return nil }
+        let dmg = ((doc["assets"] as? [[String: Any]]) ?? []).first { ($0["name"] as? String)?.hasSuffix(".dmg") == true }
+            .flatMap { $0["browser_download_url"] as? String }.flatMap(URL.init(string:))
+        return Release(version: tag, page: page, dmg: dmg, notes: doc["body"] as? String ?? "")
+    }
+
     func check(userInitiated: Bool) {
         var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(Self.repo)/releases/latest")!)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -43,34 +69,180 @@ final class Updates {
         URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
             guard let self else { return }
             let doc = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-            let tag = (doc?["tag_name"] as? String)?.trimmingCharacters(in: CharacterSet(charactersIn: "v"))
-            let page = (doc?["html_url"] as? String).flatMap(URL.init(string:))
-            let dmg = ((doc?["assets"] as? [[String: Any]]) ?? []).first { ($0["name"] as? String)?.hasSuffix(".dmg") == true }
-                .flatMap { $0["browser_download_url"] as? String }.flatMap(URL.init(string:))
+            let release = doc.flatMap(Self.parse)
+            DispatchQueue.main.async { self.handle(release, userInitiated: userInitiated) }
+        }.resume()
+    }
+
+    private func handle(_ release: Release?, userInitiated: Bool) {
+        guard let r = release else {
+            if userInitiated { HUD.show("Could Not Check for Updates", symbol: "exclamationmark.triangle.fill", tint: .systemOrange) }
+            return
+        }
+        guard Self.isNewer(r.version, than: current) else {
+            available = nil; state = .idle
+            if userInitiated { HUD.show("Super App Is Up to Date", symbol: "checkmark.circle", detail: "Version \(current)") }
+            return
+        }
+        available = r
+        log("updates: \(r.version) available")
+        if case .ready(let v) = state, v == r.version {
+            if userInitiated { offerInstall(r) }
+            return
+        }
+        if case .downloading = state { return }
+        prepare(r) { [weak self] ok in
+            guard let self else { return }
+            if ok {
+                if userInitiated { self.offerInstall(r) }
+                else { HUD.show("Super App \(r.version) Ready", symbol: "arrow.down.circle", detail: "Installs when you quit, or now from the menu") }
+            } else if userInitiated {
+                // Could not stage (dev build, or a check failed): the old way still works.
+                let a = NSAlert()
+                a.messageText = "Super App \(r.version) is available"
+                a.informativeText = "It could not be installed automatically. Download it from GitHub?"
+                a.addButton(withTitle: "Download"); a.addButton(withTitle: "Later")
+                bringAppToFront()
+                if a.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(r.dmg ?? r.page) }
+            }
+        }
+    }
+
+    private func offerInstall(_ r: Release) {
+        let a = NSAlert()
+        a.messageText = "Super App \(r.version) is ready to install"
+        let notes = r.notes.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "## ", with: "")
+        a.informativeText = "You have \(current).\n\n" + String(notes.prefix(600))
+        a.addButton(withTitle: "Install and Relaunch")
+        a.addButton(withTitle: "Later")
+        bringAppToFront()
+        if a.runModal() == .alertFirstButtonReturn { installAndRelaunch() }
+    }
+
+    // MARK: Download and stage
+
+    private func prepare(_ r: Release, done: @escaping (Bool) -> Void) {
+        guard let dmg = r.dmg, let team = Self.teamID(of: Bundle.main.bundleURL) else {
+            log("updates: no DMG, or this build is not Developer ID signed: manual install only")
+            state = .failed(r.version); return done(false)
+        }
+        state = .downloading(r.version)
+        URLSession.shared.downloadTask(with: dmg) { [weak self] file, response, _ in
+            guard let self else { return }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            var stagedApp: URL?
+            if let file, status == 200 { stagedApp = Self.stage(dmg: file, version: r.version, team: team) }
             DispatchQueue.main.async {
-                guard let tag, let page else {
-                    if userInitiated { HUD.show("Could Not Check for Updates", symbol: "exclamationmark.triangle.fill", tint: .systemOrange) }
-                    return
-                }
-                if Self.isNewer(tag, than: self.current) {
-                    let isNew = self.available?.version != tag
-                    self.available = (tag, page, dmg)
-                    log("updates: \(tag) available")
-                    if isNew || userInitiated { HUD.show("Super App \(tag) Available", symbol: "arrow.down.circle", detail: "Open the menu to download it") }
+                if let app = stagedApp {
+                    self.staged = app; self.state = .ready(r.version)
+                    log("updates: \(r.version) staged")
+                    done(true)
                 } else {
-                    self.available = nil
-                    if userInitiated { HUD.show("Super App Is Up to Date", symbol: "checkmark.circle", detail: "Version \(self.current)") }
+                    self.state = .failed(r.version)
+                    log("updates: \(r.version) could not be staged")
+                    done(false)
                 }
-                self.onChange?()
             }
         }.resume()
     }
 
-    /// Opens the DMG download (or the release page) in the browser.
-    func download() {
-        guard let a = available else { return }
-        NSWorkspace.shared.open(a.dmg ?? a.page)
+    /// Mounts the DMG read-only, copies the app out, verifies it. Runs off the main thread.
+    static func stage(dmg: URL, version: String, team: String) -> URL? {
+        let fm = FileManager.default
+        let dir = stagingRoot.appendingPathComponent(version, isDirectory: true)
+        try? fm.removeItem(at: stagingRoot)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let mount = fm.temporaryDirectory.appendingPathComponent("superapp-update-\(UUID().uuidString)")
+        try? fm.createDirectory(at: mount, withIntermediateDirectories: true)
+        guard shell("/usr/bin/hdiutil", ["attach", dmg.path, "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mount.path]) else { return nil }
+        defer { _ = shell("/usr/bin/hdiutil", ["detach", mount.path, "-force"]); try? fm.removeItem(at: mount) }
+        let src = mount.appendingPathComponent("Super App.app")
+        let app = dir.appendingPathComponent("Super App.app")
+        guard shell("/usr/bin/ditto", [src.path, app.path]),
+              let info = Bundle(url: app)?.infoDictionary,
+              info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
+              info["CFBundleShortVersionString"] as? String == version,
+              isTrusted(app, team: team) else {
+            try? fm.removeItem(at: stagingRoot); return nil
+        }
+        return app
     }
+
+    // MARK: Trust
+
+    /// The Developer ID team that signed a bundle; nil for ad-hoc or unsigned builds.
+    static func teamID(of url: URL) -> String? {
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code else { return nil }
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+              let d = info as? [String: Any] else { return nil }
+        return d[kSecCodeInfoTeamIdentifier as String] as? String
+    }
+
+    /// Valid signature, Apple-anchored Developer ID certificate from `team`, and Gatekeeper accepts it.
+    static func isTrusted(_ app: URL, team: String) -> Bool {
+        var code: SecStaticCode?, req: SecRequirement?
+        let r = "anchor apple generic and certificate leaf[subject.OU] = \"\(team)\""
+        guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code,
+              SecRequirementCreateWithString(r as CFString, [], &req) == errSecSuccess, let req else { return false }
+        let flags = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures | kSecCSCheckNestedCode)
+        guard SecStaticCodeCheckValidity(code, flags, req) == errSecSuccess else { return false }
+        return shell("/usr/sbin/spctl", ["--assess", "--type", "execute", app.path])
+    }
+
+    // MARK: Install
+
+    /// Waits for the app ($0 = pid) to exit, swaps $2 for $1, rolls back if the copy fails, reopens when $3 = 1.
+    static let installScript = """
+    pid="$0"; new="$1"; dest="$2"; relaunch="$3"
+    while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
+    old="$dest.updating"
+    rm -rf "$old"
+    if [ -d "$new" ] && mv "$dest" "$old" && /usr/bin/ditto "$new" "$dest"; then
+      rm -rf "$old"; rm -rf "$(dirname "$new")"
+    else
+      [ -d "$old" ] && { rm -rf "$dest"; mv "$old" "$dest"; }
+    fi
+    [ "$relaunch" = 1 ] && /usr/bin/open "$dest"
+    exit 0
+    """
+
+    var isReady: Bool { if case .ready = state { return staged != nil } else { return false } }
+
+    func installAndRelaunch() { install(relaunch: true) }
+
+    /// Called from applicationWillTerminate: a staged update goes in on a normal quit.
+    func installOnQuitIfReady() { if !installing { install(relaunch: false, quitting: true) } }
+
+    private func install(relaunch: Bool, quitting: Bool = false) {
+        guard isReady, let app = staged, !installing else { return }
+        let dest = Bundle.main.bundleURL
+        guard FileManager.default.isWritableFile(atPath: dest.deletingLastPathComponent().path),
+              FileManager.default.isWritableFile(atPath: dest.path) else {
+            log("updates: \(dest.deletingLastPathComponent().path) not writable")
+            if !quitting { NSWorkspace.shared.open(available?.dmg ?? available?.page ?? dest) }
+            return
+        }
+        installing = true
+        log("updates: installing\(relaunch ? " and relaunching" : " on quit")")
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", Self.installScript, "\(ProcessInfo.processInfo.processIdentifier)", app.path, dest.path, relaunch ? "1" : "0"]
+        do { try p.run() } catch { installing = false; return log("updates: could not start installer") }
+        if !quitting { NSApp.terminate(nil) }
+    }
+}
+
+@discardableResult
+private func shell(_ tool: String, _ args: [String]) -> Bool {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: tool)
+    p.arguments = args
+    p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+    do { try p.run() } catch { return false }
+    p.waitUntilExit()
+    return p.terminationStatus == 0
 }
 
 /// macOS writes crash reports to DiagnosticReports; surface new ones for Super App.

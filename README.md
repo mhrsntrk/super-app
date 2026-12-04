@@ -73,8 +73,8 @@ flowchart LR
     mods --> icloud["iCloud Drive › Super App:<br/>settings.json, Shelf/"]
 ```
 
-Everything runs locally. The only network request is a daily read of this repository's latest
-release (`api.github.com`), and it can be turned off. Data that crosses to your other Macs goes
+Everything runs locally. The only network requests are a daily read of this repository's latest
+release (`api.github.com`) and, when it is newer, its signed DMG. Both can be turned off. Data that crosses to your other Macs goes
 through your own iCloud Drive: the settings file and items you drop on the shelf, nothing else.
 
 ## Quickstart
@@ -186,8 +186,11 @@ All of these can be changed in **Settings › Shortcuts**.
   back afterwards.
 - **iCloud Drive carries two things:** `settings.json` (switches, shortcuts, small preferences) and
   the shelf folder. Only what you drop on the shelf goes there. Large drops ask first.
-- **The only network call** is the daily update check against this repository's releases. It never
-  downloads or installs anything by itself.
+- **The only network traffic** is updates from this repository's releases: a daily check, then the
+  new DMG when there is one. The downloaded app is installed only if it is signed by the same
+  Developer ID team (Apple-anchored certificate) and passes Gatekeeper; anything else is discarded.
+  It goes in when you choose **Install and Relaunch** or when you quit. Turn the daily check off in
+  Quick Settings (⌥-click the menu).
 - **It is not sandboxed and uses a private framework.** Gestures need `MultitouchSupport`, and global
   shortcuts, event posting and window control need Accessibility. That is why Super App ships as a
   Developer ID signed, hardened-runtime, notarized download and not through the App Store.

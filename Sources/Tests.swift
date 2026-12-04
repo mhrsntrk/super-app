@@ -31,12 +31,50 @@ enum TestRunner {
         syncObserver()
         screenshotNames()
         menuHotkeys()
+        updater()
         windowsMath()
         gestureRecognizer()
         await shelfActions()
         extraTests()
         print("\n\(passes) passed, \(failures) failed")
         return failures == 0 ? 0 : 1
+    }
+
+    // MARK: Updater
+
+    static func updater() {
+        section("Updater")
+        let doc: [String: Any] = ["tag_name": "v1.10", "html_url": "https://github.com/mhrsntrk/super-app/releases/tag/v1.10", "body": "Notes",
+                                  "assets": [["name": "checksums.txt", "browser_download_url": "https://example.com/c.txt"],
+                                             ["name": "Super-App-1.10.dmg", "browser_download_url": "https://example.com/Super-App-1.10.dmg"]]]
+        let r = Updates.parse(doc)
+        check("release parses, v prefix dropped", r?.version == "1.10")
+        check("the DMG asset is picked, not the first asset", r?.dmg?.lastPathComponent == "Super-App-1.10.dmg")
+        check("no tag means no release", Updates.parse(["html_url": "https://example.com"]) == nil)
+        check("1.10 is newer than 1.9", Updates.isNewer("1.10", than: "1.9") && !Updates.isNewer("1.9", than: "1.10"))
+        // An app signed by someone else (Apple) must never pass as ours.
+        let calc = URL(fileURLWithPath: "/System/Applications/Calculator.app")
+        check("an app from another signer is refused", !Updates.isTrusted(calc, team: "H5CZC3MTXP"))
+        // The swap script, in temp folders: success replaces, a failed copy rolls back.
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("superapp-swap-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: root) }
+        let dest = root.appendingPathComponent("Apps/Super App.app"), new = root.appendingPathComponent("Staged/1.0/Super App.app")
+        try? fm.createDirectory(at: dest, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: new, withIntermediateDirectories: true)
+        try? "old".write(to: dest.appendingPathComponent("v"), atomically: true, encoding: .utf8)
+        try? "new".write(to: new.appendingPathComponent("v"), atomically: true, encoding: .utf8)
+        func swap(_ newPath: String) {
+            let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = ["-c", Updates.installScript, "999999", newPath, dest.path, "0"]   // pid already gone
+            try? p.run(); p.waitUntilExit()
+        }
+        swap(new.path)
+        check("update swap installs the new app", (try? String(contentsOf: dest.appendingPathComponent("v"), encoding: .utf8)) == "new")
+        check("update swap leaves no backup behind", !fm.fileExists(atPath: dest.path + ".updating"))
+        swap(root.appendingPathComponent("missing/Super App.app").path)
+        check("a failed update keeps the installed app", (try? String(contentsOf: dest.appendingPathComponent("v"), encoding: .utf8)) == "new")
+        check("a missing app is refused", !Updates.isTrusted(URL(fileURLWithPath: "/nonexistent/X.app"), team: "H5CZC3MTXP"))
     }
 
     // MARK: Hotkeys while the menu is open

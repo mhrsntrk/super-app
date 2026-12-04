@@ -55,6 +55,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let i = CommandLine.arguments.firstIndex(of: "--render-setup"), i + 1 < CommandLine.arguments.count {
             renderSetup(to: CommandLine.arguments[i + 1])
         }
+        if let i = CommandLine.arguments.firstIndex(of: "--check-update-stage"), i + 2 < CommandLine.arguments.count {
+            // Stages a local DMG exactly as an update would, for checking: prints the result and exits.
+            let dmg = URL(fileURLWithPath: CommandLine.arguments[i + 1]), v = CommandLine.arguments[i + 2]
+            DispatchQueue.global().async {
+                let team = Updates.teamID(of: Bundle.main.bundleURL)
+                let app = team.flatMap { Updates.stage(dmg: dmg, version: v, team: $0) }
+                print("team=\(team ?? "none") staged=\(app?.path ?? "no")")
+                exit(app == nil ? 1 : 0)
+            }
+        }
         if CommandLine.arguments.contains("--open-setup") { SetupWindow.shared.show() }
         if CommandLine.arguments.contains("--open-settings") { SettingsWindow.shared.show() }
         if let i = CommandLine.arguments.firstIndex(of: "--test-shelf"), i + 1 < CommandLine.arguments.count {
@@ -211,7 +221,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { KeepAwake.shared.stop() }
     }
 
-    func applicationWillTerminate(_ notification: Notification) { Mic.shared.releaseOnQuit() }
+    func applicationWillTerminate(_ notification: Notification) {
+        Mic.shared.releaseOnQuit()
+        Updates.shared.installOnQuitIfReady()
+    }
 
     func applyModules() {
         syncHotkeys()
@@ -264,8 +277,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if (Module.screenshots.isOn || Module.scan.isOn) && !CGPreflightScreenCaptureAccess() {
             menu.addItem(action("Grant Screen Recording…", #selector(requestScreen), symbol: "exclamationmark.triangle"))
         }
-        if let a = Updates.shared.available {
-            menu.addItem(action("Download Super App \(a.version)…", #selector(downloadUpdate), symbol: "arrow.down.circle"))
+        switch Updates.shared.state {
+        case .ready(let v): menu.addItem(action("Install Super App \(v) and Relaunch", #selector(installUpdate), symbol: "arrow.down.circle.fill"))
+        case .downloading(let v): let d = info("Downloading Super App \(v)…", symbol: "arrow.down.circle"); menu.addItem(d)
+        case .failed(let v): menu.addItem(action("Download Super App \(v)…", #selector(downloadUpdate), symbol: "arrow.down.circle"))
+        case .idle: break
         }
         if !CrashReports.unseen().isEmpty {
             menu.addItem(action("Super App Quit Unexpectedly. Show Report", #selector(showCrash), symbol: "exclamationmark.triangle"))
@@ -441,7 +457,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func toggleShelf() { ShelfPanel.shared.toggle() }
     @objc func checkUpdates() { Updates.shared.check(userInitiated: true) }
     @objc func toggleUpdates() { Updates.shared.enabled.toggle() }
-    @objc func downloadUpdate() { Updates.shared.download() }
+    @objc func downloadUpdate() { if let a = Updates.shared.available { NSWorkspace.shared.open(a.dmg ?? a.page) } }
+    @objc func installUpdate() { Updates.shared.installAndRelaunch() }
     @objc func showCrash() { CrashReports.showLatest() }
     @objc func openSettings() { SettingsWindow.shared.show() }
     @objc func openSetup() { SetupModel.shared.step = .welcome; SetupWindow.shared.show() }
