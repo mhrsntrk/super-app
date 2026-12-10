@@ -102,6 +102,14 @@ enum TestRunner {
         FileManager.default.createFile(atPath: a.path, contents: Data())
         let b = ScreenshotToast.freeName(in: dir, base: "Shot", ext: "png")
         check("second save never overwrites", b.lastPathComponent == "Shot 2.png", b.lastPathComponent)
+
+        // The card's blurred backdrop keeps the thumbnail's size, so it fills the card like the image.
+        let img = NSImage(size: NSSize(width: 64, height: 40), flipped: false) { r in
+            NSColor.systemRed.setFill(); r.fill(); return true
+        }
+        let blur = ScreenshotToast.blurred(img)
+        check("toast backdrop is made", blur != nil)
+        check("toast backdrop keeps the thumbnail size", blur?.size == img.size, "\(String(describing: blur?.size))")
     }
 
     // MARK: Sync observer

@@ -1,14 +1,17 @@
-// The card after a screenshot, like CleanShot X's: thumbnail, title, close. Hovering it shows one big Save to Desktop button.
+// The card after a screenshot, like CleanShot X's quick access overlay: at rest only the capture,
+// as a fixed-size card. Hovering dims it and shows the Save pill and a close button.
 // Stays about six seconds and holds while the pointer is over it, so there is time to react.
 
 import AppKit
+import CoreImage
 import SwiftUI
 
 final class ScreenshotToastModel: ObservableObject {
     @Published var thumbnail: NSImage?
+    @Published var backdrop: NSImage?   // the thumbnail blurred, behind the fitted capture
     @Published var detail = ""
     @Published var savedURL: URL?
-    @Published var hovering = false   // pointer over the card: the action grows into a big button
+    @Published var hovering = false   // pointer over the card: show the controls
     var data = Data()
     var fileURL: URL?          // our copy in the screenshots folder, when there is one
     var fileExtension = "png"
@@ -20,93 +23,82 @@ struct ScreenshotToastView: View {
     var onReveal: () -> Void
     var onClose: () -> Void
 
+    /// Fixed for every capture and state, about a Mac screen's shape.
+    static let size = CGSize(width: 220, height: 140)
+
     var body: some View {
-        HStack(alignment: .center, spacing: 0) {
-            HStack(alignment: .center, spacing: 0) {
-                Group {
-                    if let t = model.thumbnail {
+        let shape = RoundedRectangle(cornerRadius: 8)
+        // The fill image is clipped in its own frame first, so it cannot grow the card and push the
+        // corner controls out of view.
+        return Ink.key
+            .frame(width: Self.size.width, height: Self.size.height)
+            .overlay {
+                if let t = model.thumbnail {
+                    // Whole capture, fitted, over a blurred fill of itself: odd-shaped region captures
+                    // keep their edges and the card has no empty bars.
+                    ZStack {
+                        if let b = model.backdrop {
+                            Image(nsImage: b).resizable().aspectRatio(contentMode: .fill)
+                                .frame(width: Self.size.width, height: Self.size.height).opacity(0.6)
+                        }
                         Image(nsImage: t).resizable().aspectRatio(contentMode: .fit)
-                    } else {
-                        Image(systemName: "photo").font(.system(size: 22)).foregroundStyle(Ink.soft)
                     }
+                    .frame(width: Self.size.width, height: Self.size.height).clipped()
+                } else {
+                    Image(systemName: "photo").font(.system(size: 28)).foregroundStyle(Ink.soft)
                 }
-                .frame(width: 96, height: 64)
-                .background(RoundedRectangle(cornerRadius: 3).fill(Ink.key))
-                .overlay(RoundedRectangle(cornerRadius: 3).stroke(Ink.ink, lineWidth: 1.25))
-                .accessibilityHidden(true)
-                .padding(.trailing, 14)
-
-                // The fixed labels set the column's size, so the card is the same size before and after
-                // Save; the file name truncates to fit instead of widening it.
-                sizer.hidden()
-                    .overlay(alignment: .topLeading) { details.frame(maxWidth: .infinity, alignment: .leading) }
             }
-            .overlay { if model.hovering { bigAction.transition(.opacity) } }
-            .padding(.trailing, 6)
-
-            Button(action: onClose) {
-                Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Ink.soft)
-                    .frame(width: 22, height: 22).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close")
-            .frame(maxHeight: .infinity, alignment: .top)
-        }
-        .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 14)
-        .fixedSize()
-        .background(RoundedRectangle(cornerRadius: 8).fill(Ink.paper))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Ink.ink, lineWidth: 2))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .tint(Ink.red)
-        .accessibilityElement(children: .contain)
+            .overlay { if model.hovering { controls.transition(.opacity) } }
+            .clipShape(shape)
+        .overlay(shape.stroke(Ink.ink, lineWidth: 2))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(model.savedURL == nil ? "Screenshot copied, \(model.detail)" : "Screenshot saved to Desktop")
         .accessibilityAction(named: model.savedURL == nil ? "Save to Desktop" : "Show in Finder") {
             if model.savedURL == nil { onSave() } else { onReveal() }
         }
+        .accessibilityAction(named: "Close", onClose)
     }
 
-    // The action lives only in the hover button (and the VoiceOver action on the card), not as a
-    // small push button here.
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(model.savedURL == nil ? "Screenshot Copied" : "Saved to Desktop")
-                .font(.system(size: 14, weight: .bold)).foregroundStyle(Ink.ink).lineLimit(1)
-            Text(model.savedURL?.lastPathComponent ?? model.detail)
-                .font(.system(size: 12)).foregroundStyle(Ink.soft).lineLimit(1).truncationMode(.middle)
-        }
-    }
-
-    /// Both states' titles stacked, plus a typical size line: the widest sets the column.
-    private var sizer: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ZStack(alignment: .leading) {
-                Text("Screenshot Copied")
-                Text("Saved to Desktop")
-            }
-            .font(.system(size: 14, weight: .bold))
-            Text("0000×0000 · 000 KB").font(.system(size: 12))
-        }
-        .accessibilityHidden(true)
-    }
-
-    /// Covers the thumbnail and text while hovered: the card's one action, as a large target.
-    private var bigAction: some View {
+    /// Dim layer, the one action as a pill in the middle, close in the top-right corner.
+    private var controls: some View {
         let saved = model.savedURL != nil
         return ZStack {
-            Rectangle().fill(Ink.paper).padding(-2)   // past the thumbnail's stroke
+            Color.black.opacity(0.45)
             Button(action: saved ? onReveal : onSave) {
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     Image(systemName: saved ? "folder" : "arrow.down.to.line")
-                    Text(saved ? "Show in Finder" : "Save to Desktop")
+                    Text(saved ? "Show in Finder" : "Save")
                 }
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Ink.litText)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Ink.lit))
-                .contentShape(Rectangle())
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Ink.ink)
+                .padding(.horizontal, 16).frame(height: 30)
+                .background(Capsule().fill(Ink.paper))
+                .overlay(Capsule().stroke(Ink.ink, lineWidth: 1.5))
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+
+            Button(action: onClose) {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(Ink.ink)
+                    .frame(width: 20, height: 20)
+                    .background(Circle().fill(Ink.paper))
+                    .overlay(Circle().stroke(Ink.ink, lineWidth: 1.25))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+
+            if saved {
+                Text("SAVED")
+                    .font(.system(size: 10, weight: .bold)).tracking(0.8).foregroundStyle(Ink.ink)
+                    .padding(.horizontal, 6).frame(height: 18)
+                    .background(RoundedRectangle(cornerRadius: 3).fill(Ink.paper))
+                    .overlay(RoundedRectangle(cornerRadius: 3).stroke(Ink.ink, lineWidth: 1.25))
+                    .padding(8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            }
         }
-        .accessibilityHidden(true)
     }
 }
 
@@ -128,6 +120,7 @@ final class ScreenshotToast {
         model.detail = detail
         model.savedURL = nil
         model.thumbnail = Self.thumbnail(data)
+        model.backdrop = model.thumbnail.flatMap(Self.blurred)
         generation += 1
 
         let p = panel ?? make()
@@ -254,11 +247,25 @@ final class ScreenshotToast {
         return url
     }
 
+    /// Baked with Core Image rather than SwiftUI's `.blur`, which offscreen renders (`--render-panels`)
+    /// leave sharp, so the picture checked is the one shown.
+    static func blurred(_ image: NSImage) -> NSImage? {
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let input = CIImage(cgImage: cg)
+        let radius = Double(max(cg.width, cg.height)) / 25
+        guard let f = CIFilter(name: "CIGaussianBlur") else { return nil }
+        f.setValue(input.clampedToExtent(), forKey: kCIInputImageKey)
+        f.setValue(radius, forKey: kCIInputRadiusKey)
+        guard let out = f.outputImage?.cropped(to: input.extent),
+              let res = CIContext().createCGImage(out, from: input.extent) else { return nil }
+        return NSImage(cgImage: res, size: image.size)
+    }
+
     static func thumbnail(_ data: Data) -> NSImage? {
         guard let src = CGImageSourceCreateWithData(data as CFData, nil),
               let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true,
-                  kCGImageSourceThumbnailMaxPixelSize: 256,
+                  kCGImageSourceThumbnailMaxPixelSize: 512,
                   kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary) else { return nil }
         return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
     }
