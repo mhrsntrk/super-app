@@ -118,6 +118,7 @@ let hotkeys: [Hotkey] = [
     Hotkey(id: "shelf.toggle", defaultCombo: .init(key: 2, mods: ctrlOpt), title: "Show or Hide the Shelf", module: .shelf) { ShelfPanel.shared.toggle() },
     Hotkey(id: "selection.actions", defaultCombo: .init(key: 0, mods: ctrlOpt), title: "Actions on Selected Text", module: .selectionBar) { SelectionBar.shared.showForCurrentSelection() },
     Hotkey(id: "mic.toggle", defaultCombo: .init(key: 46, mods: ctrlOpt), title: "Toggle Microphone Mute", module: .mic) { Mic.shared.toggle() },
+    Hotkey(id: "desk.bringHere", defaultCombo: .init(key: 17, mods: ctrlOpt), title: "Bring Trackpad Here", module: .desk) { DeskHandoff.shared.bringHere() },
 ]
 
 func hotkey(_ id: String) -> Hotkey? { hotkeys.first { $0.id == id } }

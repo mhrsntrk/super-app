@@ -110,6 +110,28 @@ enum TestRunner {
         let blur = ScreenshotToast.blurred(img)
         check("toast backdrop is made", blur != nil)
         check("toast backdrop keeps the thumbnail size", blur?.size == img.size, "\(String(describing: blur?.size))")
+
+        section("Desk Handoff")
+        check("losing the monitor releases before sleep",
+              DeskPolicy.beforeSleep(monitorPresent: false, hasDevice: true, dryRun: false) == .release)
+        check("night-time sleep at the desk keeps the trackpad",
+              DeskPolicy.beforeSleep(monitorPresent: true, hasDevice: true, dryRun: false) == .nothing)
+        check("dry run only logs the release",
+              DeskPolicy.beforeSleep(monitorPresent: false, hasDevice: true, dryRun: true) == .logOnly)
+        check("no trackpad chosen, nothing happens",
+              DeskPolicy.beforeSleep(monitorPresent: false, hasDevice: false, dryRun: false) == .nothing)
+        let now = Date()
+        check("claim retries inside the window", DeskPolicy.shouldRetry(now: now, deadline: now.addingTimeInterval(1)))
+        check("claim stops after the window", !DeskPolicy.shouldRetry(now: now, deadline: now.addingTimeInterval(-1)))
+        check("Bluetooth address with dashes is valid", BTAddress.isValid("34-b1-eb-ed-3b-0e"))
+        check("Bluetooth address with colons is valid", BTAddress.isValid("34:B1:EB:ED:3B:0E"))
+        check("a short or non-hex address is refused", !BTAddress.isValid("34-b1-eb") && !BTAddress.isValid("zz-b1-eb-ed-3b-0e"))
+        check("addresses normalise to lower case with dashes", BTAddress.normalized("34:B1:EB:ED:3B:0E") == "34-b1-eb-ed-3b-0e")
+        check("Desk Handoff HUD symbols exist", ["hand.tap", "checkmark.circle", "exclamationmark.triangle"].allSatisfy {
+            NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil })
+        check("Desk Handoff is off by default", !Module.desk.defaultOn)
+        check("Bring Trackpad Here has a shortcut that clashes with nothing",
+              hotkey("desk.bringHere").map { hk in !hotkeys.contains { $0.id != hk.id && $0.combo == hk.combo } } == true)
     }
 
     // MARK: Sync observer

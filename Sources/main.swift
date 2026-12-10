@@ -82,6 +82,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                            appearance: dark ? .darkAqua : .aqua, to: URL(fileURLWithPath: "\(dir)/hud-muted-\(sfx).png"))
                 HUD.render("Microphone On", symbol: "mic.fill", tint: nil, detail: "MacBook Pro Microphone",
                            appearance: dark ? .darkAqua : .aqua, to: URL(fileURLWithPath: "\(dir)/hud-on-\(sfx).png"))
+                HUD.render("Click the Trackpad", symbol: "hand.tap", tint: nil, detail: "It connects to this Mac when you click it",
+                           appearance: dark ? .darkAqua : .aqua, to: URL(fileURLWithPath: "\(dir)/hud-desk-\(sfx).png"))
             }
             if let f = try? FileManager.default.contentsOfDirectory(atPath: "\(NSHomeDirectory())/Developer/super-app/docs/media").first(where: { $0.hasSuffix(".png") }),
                let d = FileManager.default.contents(atPath: "\(NSHomeDirectory())/Developer/super-app/docs/media/\(f)") {
@@ -236,20 +238,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Desk Handoff touches Bluetooth only when on, so users who never turn it on get no prompt.
         // `Desk.logOnly` runs just the watcher, to record events on real hardware.
         if active(.desk) || defaults.bool(forKey: "Desk.logOnly") { DeskWatcher.shared.start() } else { DeskWatcher.shared.stop() }
-        DeskWatcher.shared.onWillSleep = defaults.bool(forKey: "Desk.releaseOnSleep") ? Self.releaseBeforeSleep : nil
+        DeskWatcher.shared.onWillSleep = active(.desk) ? DeskHandoff.shared.releaseBeforeSleep : nil
         updateIcon()
-    }
-
-    /// Experiment: a Mac that lost the desk monitor releases the trackpad before it sleeps.
-    static func releaseBeforeSleep(_ done: @escaping () -> Void) {
-        guard !DeskWatcher.shared.monitorPresent, let addr = defaults.string(forKey: "Desk.device") else { done(); return }
-        let t0 = Date()
-        DispatchQueue.global(qos: .userInteractive).async {
-            let r = BTWorkerClient.runSync("release", addr, timeout: 8)
-            log("desk: release before sleep ok=\(r.ok) \(r.detail) in \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
-            flushLog()
-            DispatchQueue.main.async { done() }
-        }
     }
 
     /// Solid pixel badge = live, outlined badge = dry run, dimmed = paused,
@@ -309,7 +299,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for (id, title, symbol) in [("clip.history", "Clipboard History", "list.clipboard"),
                                     ("cap.toolbar", "Screenshot or Record…", "camera.viewfinder"),
                                     ("scan.text", "Copy Text from Screen", "text.viewfinder"),
-                                    ("scan.qr", "Scan QR Code", "qrcode.viewfinder")] {
+                                    ("scan.qr", "Scan QR Code", "qrcode.viewfinder"),
+                                    ("desk.bringHere", "Bring Trackpad Here", "hand.tap")] {
             if let it = hotkeyAction(id, title, symbol) { menu.addItem(it); added += 1 }
         }
         if Module.shelf.isOn {

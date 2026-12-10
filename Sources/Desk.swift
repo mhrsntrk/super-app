@@ -345,3 +345,89 @@ func runDeskProbe(_ args: [String]) {
         exit(r.ok ? 0 : 1)
     }
 }
+
+// MARK: - Handoff
+
+/// What a Mac does with the trackpad. Pure, so the rules are tested without Bluetooth.
+enum DeskPolicy {
+    enum SleepAction: Equatable { case nothing, release, logOnly }
+
+    /// Before system sleep: a Mac that has lost the desk monitor gives the trackpad up, because once
+    /// asleep it cannot answer, and the trackpad would stay tied to it. With the monitor still here
+    /// (night-time sleep at the desk) it keeps it. Dry run only logs.
+    static func beforeSleep(monitorPresent: Bool, hasDevice: Bool, dryRun: Bool) -> SleepAction {
+        guard hasDevice, !monitorPresent else { return .nothing }
+        return dryRun ? .logOnly : .release
+    }
+
+    /// Bring Trackpad Here keeps trying until the trackpad is clicked or the window closes.
+    static let claimWindow: TimeInterval = 45
+    static func shouldRetry(now: Date, deadline: Date) -> Bool { now < deadline }
+}
+
+final class DeskHandoff {
+    static let shared = DeskHandoff()
+
+    /// The accessory to move, by Bluetooth address.
+    var device: String? {
+        get { defaults.string(forKey: "Desk.device").flatMap { BTAddress.isValid($0) ? BTAddress.normalized($0) : nil } }
+        set { defaults.set(newValue, forKey: "Desk.device") }
+    }
+    private(set) var claiming = false
+
+    /// Explicit action (shortcut or menu), so it runs in dry run too. The trackpad accepts a new Mac
+    /// only once it is touched, so this asks for a click and retries until it connects.
+    func bringHere() {
+        guard let addr = device else {
+            HUD.show("Choose the Trackpad First", symbol: "exclamationmark.triangle", detail: "Settings, Desk Handoff", duration: 3)
+            return
+        }
+        guard !claiming else { return }
+        claiming = true
+        BTWorkerClient.run("status", addr, timeout: 5) { [weak self] s in
+            guard let self else { return }
+            if let d = s.device, d.connected, d.paired {
+                self.claiming = false
+                HUD.show("Trackpad Is Already Here", symbol: "checkmark.circle")
+                return
+            }
+            log("desk: bring here started")
+            HUD.show("Click the Trackpad", symbol: "hand.tap", detail: "It connects to this Mac when you click it", duration: DeskPolicy.claimWindow)
+            self.attempt(addr, deadline: Date().addingTimeInterval(DeskPolicy.claimWindow), started: Date())
+        }
+    }
+
+    private func attempt(_ addr: String, deadline: Date, started: Date, tries: Int = 1) {
+        BTWorkerClient.run("claim", addr, timeout: 25) { [weak self] r in
+            guard let self else { return }
+            if r.ok {
+                self.claiming = false
+                log("desk: trackpad claimed after \(tries) tries in \(Int(Date().timeIntervalSince(started))) s")
+                HUD.show("Trackpad Connected", symbol: "checkmark.circle")
+            } else if DeskPolicy.shouldRetry(now: Date(), deadline: deadline) {
+                log("desk: claim try \(tries) failed: \(r.detail)")
+                self.attempt(addr, deadline: deadline, started: started, tries: tries + 1)
+            } else {
+                self.claiming = false
+                log("desk: bring here gave up after \(tries) tries: \(r.detail)")
+                HUD.show("Trackpad Did Not Connect", symbol: "exclamationmark.triangle", tint: .systemRed,
+                         detail: "Switch it off and on, then try again", duration: 5)
+            }
+        }
+    }
+
+    /// System sleep waits for this (the release takes well under a second).
+    func releaseBeforeSleep(_ done: @escaping () -> Void) {
+        let action = DeskPolicy.beforeSleep(monitorPresent: DeskWatcher.shared.monitorPresent, hasDevice: device != nil, dryRun: isDryRun)
+        guard action != .nothing, let addr = device else { done(); return }
+        if action == .logOnly { log("desk: [dry] would release the trackpad before sleep"); flushLog(); done(); return }
+        let t0 = Date()
+        DispatchQueue.global(qos: .userInteractive).async {
+            // The worker releases only over a live link, so a trackpad that is not here is left alone.
+            let r = BTWorkerClient.runSync("release", addr, timeout: 8)
+            log("desk: release before sleep: \(r.detail) in \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
+            flushLog()
+            DispatchQueue.main.async { done() }
+        }
+    }
+}

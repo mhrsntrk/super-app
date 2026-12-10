@@ -213,7 +213,7 @@ enum HUD {
     private static var hide: DispatchWorkItem?
     private static var generation = 0
 
-    static func show(_ text: String, symbol: String, tint: NSColor? = nil, detail: String? = nil) {
+    static func show(_ text: String, symbol: String, tint: NSColor? = nil, detail: String? = nil, duration: TimeInterval = 1.4) {
         let p = panel ?? make()
         panel = p
         let card = p.contentView as! InkPanelView
@@ -261,7 +261,7 @@ enum HUD {
                                                  completionHandler: { if gen == generation { p.orderOut(nil) } })
         }
         hide = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: w)
     }
 
     /// Draws a HUD card to a PNG (for checking the look).
