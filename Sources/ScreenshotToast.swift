@@ -1,4 +1,4 @@
-// The card after a screenshot, like CleanShot X's: thumbnail, Save to Desktop, close.
+// The card after a screenshot, like CleanShot X's: thumbnail, title, close. Hovering it shows one big Save to Desktop button.
 // Stays about six seconds and holds while the pointer is over it, so there is time to react.
 
 import AppKit
@@ -58,46 +58,37 @@ struct ScreenshotToastView: View {
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Ink.ink, lineWidth: 2))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .tint(Ink.red)
-    }
-
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.savedURL == nil ? "Screenshot Copied" : "Saved to Desktop")
-                    .font(.system(size: 14, weight: .bold)).foregroundStyle(Ink.ink).lineLimit(1)
-                Text(model.savedURL?.lastPathComponent ?? model.detail)
-                    .font(.system(size: 12)).foregroundStyle(Ink.soft).lineLimit(1).truncationMode(.middle)
-            }
-            if model.savedURL == nil {
-                Button("Save to Desktop", action: onSave).controlSize(.small)
-            } else {
-                Button("Show in Finder", action: onReveal).controlSize(.small)
-            }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: model.savedURL == nil ? "Save to Desktop" : "Show in Finder") {
+            if model.savedURL == nil { onSave() } else { onReveal() }
         }
     }
 
-    /// Both states' fixed labels stacked, plus a typical size line: the widest sets the column.
+    // The action lives only in the hover button (and the VoiceOver action on the card), not as a
+    // small push button here.
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(model.savedURL == nil ? "Screenshot Copied" : "Saved to Desktop")
+                .font(.system(size: 14, weight: .bold)).foregroundStyle(Ink.ink).lineLimit(1)
+            Text(model.savedURL?.lastPathComponent ?? model.detail)
+                .font(.system(size: 12)).foregroundStyle(Ink.soft).lineLimit(1).truncationMode(.middle)
+        }
+    }
+
+    /// Both states' titles stacked, plus a typical size line: the widest sets the column.
     private var sizer: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                ZStack(alignment: .leading) {
-                    Text("Screenshot Copied")
-                    Text("Saved to Desktop")
-                }
-                .font(.system(size: 14, weight: .bold))
-                Text("0000×0000 · 000 KB").font(.system(size: 12))
-            }
+        VStack(alignment: .leading, spacing: 2) {
             ZStack(alignment: .leading) {
-                Button("Save to Desktop") {}
-                Button("Show in Finder") {}
+                Text("Screenshot Copied")
+                Text("Saved to Desktop")
             }
-            .controlSize(.small)
+            .font(.system(size: 14, weight: .bold))
+            Text("0000×0000 · 000 KB").font(.system(size: 12))
         }
         .accessibilityHidden(true)
     }
 
-    /// Covers the thumbnail and text while hovered: one large target instead of the small push button.
-    /// The small button stays underneath for VoiceOver and keyboard users.
+    /// Covers the thumbnail and text while hovered: the card's one action, as a large target.
     private var bigAction: some View {
         let saved = model.savedURL != nil
         return ZStack {
