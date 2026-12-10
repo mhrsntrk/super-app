@@ -8,6 +8,7 @@ final class ScreenshotToastModel: ObservableObject {
     @Published var thumbnail: NSImage?
     @Published var detail = ""
     @Published var savedURL: URL?
+    @Published var hovering = false   // pointer over the card: the action grows into a big button
     var data = Data()
     var fileURL: URL?          // our copy in the screenshots folder, when there is one
     var fileExtension = "png"
@@ -20,33 +21,28 @@ struct ScreenshotToastView: View {
     var onClose: () -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            Group {
-                if let t = model.thumbnail {
-                    Image(nsImage: t).resizable().aspectRatio(contentMode: .fit)
-                } else {
-                    Image(systemName: "photo").font(.system(size: 22)).foregroundStyle(Ink.soft)
+        HStack(alignment: .center, spacing: 0) {
+            HStack(alignment: .center, spacing: 0) {
+                Group {
+                    if let t = model.thumbnail {
+                        Image(nsImage: t).resizable().aspectRatio(contentMode: .fit)
+                    } else {
+                        Image(systemName: "photo").font(.system(size: 22)).foregroundStyle(Ink.soft)
+                    }
                 }
-            }
-            .frame(width: 96, height: 64)
-            .background(RoundedRectangle(cornerRadius: 3).fill(Ink.key))
-            .overlay(RoundedRectangle(cornerRadius: 3).stroke(Ink.ink, lineWidth: 1.25))
-            .accessibilityHidden(true)
+                .frame(width: 96, height: 64)
+                .background(RoundedRectangle(cornerRadius: 3).fill(Ink.key))
+                .overlay(RoundedRectangle(cornerRadius: 3).stroke(Ink.ink, lineWidth: 1.25))
+                .accessibilityHidden(true)
+                .padding(.trailing, 14)
 
-            VStack(alignment: .leading, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.savedURL == nil ? "Screenshot Copied" : "Saved to Desktop")
-                        .font(.system(size: 14, weight: .bold)).foregroundStyle(Ink.ink)
-                    Text(model.savedURL?.lastPathComponent ?? model.detail)
-                        .font(.system(size: 12)).foregroundStyle(Ink.soft).lineLimit(1).truncationMode(.middle)
-                }
-                if model.savedURL == nil {
-                    Button("Save to Desktop", action: onSave).controlSize(.small)
-                } else {
-                    Button("Show in Finder", action: onReveal).controlSize(.small)
-                }
+                // The fixed labels set the column's size, so the card is the same size before and after
+                // Save; the file name truncates to fit instead of widening it.
+                sizer.hidden()
+                    .overlay(alignment: .topLeading) { details.frame(maxWidth: .infinity, alignment: .leading) }
             }
-            .frame(width: 190, alignment: .leading)
+            .overlay { if model.hovering { bigAction.transition(.opacity) } }
+            .padding(.trailing, 6)
 
             Button(action: onClose) {
                 Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Ink.soft)
@@ -62,6 +58,64 @@ struct ScreenshotToastView: View {
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Ink.ink, lineWidth: 2))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .tint(Ink.red)
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.savedURL == nil ? "Screenshot Copied" : "Saved to Desktop")
+                    .font(.system(size: 14, weight: .bold)).foregroundStyle(Ink.ink).lineLimit(1)
+                Text(model.savedURL?.lastPathComponent ?? model.detail)
+                    .font(.system(size: 12)).foregroundStyle(Ink.soft).lineLimit(1).truncationMode(.middle)
+            }
+            if model.savedURL == nil {
+                Button("Save to Desktop", action: onSave).controlSize(.small)
+            } else {
+                Button("Show in Finder", action: onReveal).controlSize(.small)
+            }
+        }
+    }
+
+    /// Both states' fixed labels stacked, plus a typical size line: the widest sets the column.
+    private var sizer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                ZStack(alignment: .leading) {
+                    Text("Screenshot Copied")
+                    Text("Saved to Desktop")
+                }
+                .font(.system(size: 14, weight: .bold))
+                Text("0000×0000 · 000 KB").font(.system(size: 12))
+            }
+            ZStack(alignment: .leading) {
+                Button("Save to Desktop") {}
+                Button("Show in Finder") {}
+            }
+            .controlSize(.small)
+        }
+        .accessibilityHidden(true)
+    }
+
+    /// Covers the thumbnail and text while hovered: one large target instead of the small push button.
+    /// The small button stays underneath for VoiceOver and keyboard users.
+    private var bigAction: some View {
+        let saved = model.savedURL != nil
+        return ZStack {
+            Rectangle().fill(Ink.paper).padding(-2)   // past the thumbnail's stroke
+            Button(action: saved ? onReveal : onSave) {
+                HStack(spacing: 8) {
+                    Image(systemName: saved ? "folder" : "arrow.down.to.line")
+                    Text(saved ? "Show in Finder" : "Save to Desktop")
+                }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Ink.litText)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Ink.lit))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -103,11 +157,13 @@ final class ScreenshotToast {
     /// Draws the card to a PNG (for checking the look): copied, then saved.
     func render(data: Data, appearance: NSAppearance.Name, to dir: String) {
         show(data: data, fileURL: nil, fileExtension: "png", detail: "3456×2234 · 571 KB")
-        for (name, saved) in [("toast", false), ("toast-saved", true)] {
+        let states = [("toast", false, false), ("toast-saved", true, false), ("toast-hover", false, true), ("toast-saved-hover", true, true)]
+        for (name, saved, hover) in states {
             model.savedURL = saved ? URL(fileURLWithPath: "/Desktop/Screenshot 2026-12-04 at 11.30.12.png") : nil
+            model.hovering = hover
             guard let v = panel?.contentView else { return }
             v.appearance = NSAppearance(named: appearance)
-            v.layoutSubtreeIfNeeded(); v.display()
+            v.layoutSubtreeIfNeeded(); resizeToFit(); v.layoutSubtreeIfNeeded(); v.display()
             if let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
                 v.cacheDisplay(in: v.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath:
@@ -115,6 +171,7 @@ final class ScreenshotToast {
             }
             v.appearance = nil
         }
+        model.hovering = false
         panel?.orderOut(nil)
     }
 
@@ -139,6 +196,7 @@ final class ScreenshotToast {
         host.onHover = { [weak self] inside in
             guard let self else { return }
             self.hovering = inside
+            withAnimation(.easeOut(duration: 0.12)) { self.model.hovering = inside }
             if inside { self.hideWork?.cancel(); self.panel?.alphaValue = 1 } else { self.schedule(3) }
         }
         p.contentView = host
