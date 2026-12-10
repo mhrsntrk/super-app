@@ -22,6 +22,8 @@
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Desk Handoff moves your Magic Trackpad to the Mac your desk monitor is plugged into.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Gestures, windows and screenshots in one menu-bar app.</string>
 </dict>

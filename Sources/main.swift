@@ -233,7 +233,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Layouts.shared.sync()
         ScrollGuard.start()   // idempotent; picks up Accessibility granted after launch
         ShelfStore.shared.relocateIfNeeded()
+        // Desk Handoff touches Bluetooth only when on, so users who never turn it on get no prompt.
+        // `Desk.logOnly` runs just the watcher, to record events on real hardware.
+        if active(.desk) || defaults.bool(forKey: "Desk.logOnly") { DeskWatcher.shared.start() } else { DeskWatcher.shared.stop() }
+        DeskWatcher.shared.onWillSleep = defaults.bool(forKey: "Desk.releaseOnSleep") ? Self.releaseBeforeSleep : nil
         updateIcon()
+    }
+
+    /// Experiment: a Mac that lost the desk monitor releases the trackpad before it sleeps.
+    static func releaseBeforeSleep(_ done: @escaping () -> Void) {
+        guard !DeskWatcher.shared.monitorPresent, let addr = defaults.string(forKey: "Desk.device") else { done(); return }
+        let t0 = Date()
+        DispatchQueue.global(qos: .userInteractive).async {
+            let r = BTWorkerClient.runSync("release", addr, timeout: 8)
+            log("desk: release before sleep ok=\(r.ok) \(r.detail) in \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
+            flushLog()
+            DispatchQueue.main.async { done() }
+        }
     }
 
     /// Solid pixel badge = live, outlined badge = dry run, dimmed = paused,
@@ -512,7 +528,18 @@ func migrateDefaultsFromOldBundleID() {
     if moved > 0 { log("migrated \(moved) setting(s) from the old bundle ID") }
 }
 
+// Bluetooth worker for Desk Handoff: one operation, a JSON line, exit. Never starts the app.
+if CommandLine.arguments.count > 1, CommandLine.arguments[1] == "--bt-worker" {
+    BTWorker.main(Array(CommandLine.arguments.dropFirst(2)))
+}
+
 let app = NSApplication.shared
+
+if let i = CommandLine.arguments.firstIndex(of: "--desk-probe") {
+    app.setActivationPolicy(.prohibited)
+    runDeskProbe(Array(CommandLine.arguments.dropFirst(i + 1)))
+    app.run()
+}
 
 if CommandLine.arguments.contains("--run-tests") {
     // Headless test run: no menu-bar item, no monitors, no real data. Exit code = failures > 0.

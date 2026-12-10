@@ -15,6 +15,7 @@ enum Module: String, CaseIterable {
     case shrinkImages = "Shrink Copied Images"
     case selectionBar = "Selection Actions"
     case shelf = "Drag Shelf"
+    case desk = "Desk Handoff"
 
     /// Window and screenshot modules start off: Rectangle Pro and CleanShot X
     /// own those hotkeys until they are quit.
@@ -31,6 +32,7 @@ enum Module: String, CaseIterable {
         case .shrinkImages: return "Replaces Clop and Squash for copied images."
         case .shelf: return "Replaces Yoink, Dropover, Archiver and PDF Squeezer."
         case .layouts: return "Moves windows when displays change. Rectangle Pro does not do this."
+        case .desk: return "Moves a Bluetooth Magic Trackpad to the Mac the desk monitor is on, like Magic Dibs."
         }
     }
 
@@ -91,6 +93,9 @@ func log(_ msg: String) {
         }
     }
 }
+
+/// Waits for queued log lines to be written; call before `exit`.
+func flushLog() { logQueue.sync {} }
 
 /// Bring Super App's windows forward. The cooperative `NSApp.activate()` is refused when the
 /// frontmost app has not yielded (always the case from a menu-bar app), which left windows behind.
