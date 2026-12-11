@@ -130,6 +130,15 @@ enum TestRunner {
         check("Desk Handoff HUD symbols exist", ["hand.tap", "checkmark.circle", "exclamationmark.triangle"].allSatisfy {
             NSImage(systemSymbolName: $0, accessibilityDescription: nil) != nil })
         check("Desk Handoff is off by default", !Module.desk.defaultOn)
+        check("Desk Handoff has a settings page in Features", SettingsPage.groups.contains { $0.0 == "Features" && $0.1.contains(.desk) })
+        check("Desk Handoff copy has no em-dash", !(Module.desk.replaces ?? "").contains("\u{2014}"))
+        check("BT classes: trackpad peripheral, headphones audio", BTMajor.peripheral == 5 && BTMajor.audio == 4)
+        check("Headphone retry window matches the trackpad's", DeskPolicy.claimWindow == 45)
+        check("Mouse leaves to the other channel", DeskPolicy.otherChannel(here: 1) == 2 && DeskPolicy.otherChannel(here: 2) == 1 && DeskPolicy.otherChannel(here: nil) == 2)
+        check("Desk devices and mouse channel stay per Mac (not synced)", !SettingsSync.shared.isSynced("Desk.mouseHere") && !SettingsSync.shared.isSynced("Desk.device") && !SettingsSync.shared.isSynced("Desk.mouseLeaveTo"))
+        check("Desk Handoff on/off syncs", SettingsSync.shared.isSynced("Module.Desk Handoff"))
+        check("Leaving waits out a USB blip, but less than sleep takes", DeskPolicy.leaveDebounce >= 1 && DeskPolicy.leaveDebounce < 5)
+        check("Logitech id parses", LogiHost.parse("046d:b042").map { $0 == (0x046d, 0xb042) } == true && LogiHost.parse("nope") == nil)
         check("Bring Trackpad Here has a shortcut that clashes with nothing",
               hotkey("desk.bringHere").map { hk in !hotkeys.contains { $0.id != hk.id && $0.combo == hk.combo } } == true)
     }

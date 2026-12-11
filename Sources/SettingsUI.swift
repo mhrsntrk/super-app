@@ -53,19 +53,19 @@ final class SettingsWindow: NSWindowController, NSWindowDelegate {
 
 enum SettingsPage: String, CaseIterable, Identifiable {
     case shortcuts = "Shortcuts", gestures = "Gestures", cheatSheet = "Cheat Sheet"
-    case windows = "Windows & Layouts", capture = "Capture & Scan", clipboard = "Clipboard", shelf = "Shelf & Text", utilities = "Utilities"
+    case windows = "Windows & Layouts", capture = "Capture & Scan", clipboard = "Clipboard", shelf = "Shelf & Text", utilities = "Utilities", desk = "Desk Handoff"
     case permissions = "Permissions", sync = "iCloud Sync", updates = "Updates"
     var id: String { rawValue }
     var symbol: String {
         switch self {
         case .shortcuts: "command"; case .gestures: "hand.draw"; case .cheatSheet: "list.bullet.rectangle"
         case .windows: "rectangle.split.2x1"; case .capture: "qrcode.viewfinder"; case .clipboard: "list.clipboard"; case .shelf: "tray.full"
-        case .utilities: "mic"; case .permissions: "lock.shield"; case .sync: "icloud"; case .updates: "arrow.down.circle"
+        case .utilities: "mic"; case .desk: "display.2"; case .permissions: "lock.shield"; case .sync: "icloud"; case .updates: "arrow.down.circle"
         }
     }
     static let groups: [(String, [SettingsPage])] = [
         ("Controls", [.shortcuts, .gestures, .cheatSheet]),
-        ("Features", [.windows, .capture, .clipboard, .shelf, .utilities]),
+        ("Features", [.windows, .capture, .clipboard, .shelf, .utilities, .desk]),
         ("System", [.permissions, .sync, .updates]),
     ]
 }
@@ -120,6 +120,7 @@ struct SettingsRoot: View {
         case .clipboard: ClipboardPage(model: model)
         case .shelf: ShelfSettingsPage(model: model)
         case .utilities: UtilitiesPage(model: model)
+        case .desk: DeskPage(model: model)
         case .permissions: PermissionsPage(model: model)
         case .sync: SyncPage(model: model)
         case .updates: UpdatesPage(model: model)

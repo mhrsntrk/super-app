@@ -116,7 +116,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             SetupModel.shared.step = step
             for (suffix, a) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
                 let host = NSHostingView(rootView: SetupRoot())
-                host.frame = NSRect(x: 0, y: 0, width: 720, height: 660)
+                // RENDER_TALL=1 shows a whole step without scrolling, for checking long pages.
+                host.frame = NSRect(x: 0, y: 0, width: 720, height: ProcessInfo.processInfo.environment["RENDER_TALL"] == nil ? 660 : 1500)
                 let w = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
                 w.contentView = host
                 host.appearance = NSAppearance(named: a)
@@ -239,6 +240,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // `Desk.logOnly` runs just the watcher, to record events on real hardware.
         if active(.desk) || defaults.bool(forKey: "Desk.logOnly") { DeskWatcher.shared.start() } else { DeskWatcher.shared.stop() }
         DeskWatcher.shared.onWillSleep = active(.desk) ? DeskHandoff.shared.releaseBeforeSleep : nil
+        // The monitor's USB device arriving means this Mac is now the one at the desk.
+        DeskWatcher.shared.onEvent = active(.desk) ? { e in
+            if e == .monitorArrived { DeskHandoff.shared.monitorArrived() }
+            if e == .monitorLeft { DeskHandoff.shared.monitorLeft() }
+        } : nil
         updateIcon()
     }
 

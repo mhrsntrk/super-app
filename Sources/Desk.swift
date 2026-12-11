@@ -29,6 +29,8 @@ struct BTResult: Codable, Equatable {
     var devices: [BTDevice]? = nil
     var device: BTDevice? = nil
     var path: String? = nil     // how a connect succeeded: already, open, pair+open
+    var hosts: Int? = nil       // Logitech Easy-Switch: channel count and the current one (0-based)
+    var current: Int? = nil
     var ms: Int = 0
 
     static func fail(_ detail: String) -> BTResult { BTResult(ok: false, detail: detail) }
@@ -48,6 +50,10 @@ enum BTWorker {
         case "release": r = release(address)
         case "release-force": r = release(address, force: true)
         case "claim": r = claim(address)
+        case "connect": r = connect(address)
+        case "disconnect": r = disconnect(address)
+        case "mouse-info": r = LogiHost.info(address)
+        case "mouse-host": r = LogiHost.set(address, channel: args.count > 2 ? Int(args[2]) ?? -1 : -1)
         default: r = .fail("unknown op \(op)")
         }
         r.ms = Int(Date().timeIntervalSince(start) * 1000)
@@ -133,6 +139,26 @@ enum BTWorker {
                         device: describe(d), path: ok ? "pair" : nil)
     }
 
+    /// Connects an accessory that keeps several pairings (headphones such as Sony's WH-1000XM5 keep
+    /// up to eight and stay connected to two hosts), so this Mac's pairing is still valid: no release,
+    /// no click. `openConnection` can block for about 20 s when the device is off or out of range.
+    static func connect(_ address: String) -> BTResult {
+        guard let d = device(address) else { return .fail("bad address") }
+        guard d.isPaired() else { return BTResult(ok: false, detail: "not paired with this Mac", device: describe(d)) }
+        if d.isConnected() { return BTResult(ok: true, detail: "already connected", device: describe(d), path: "already") }
+        let rc = d.openConnection()
+        let ok = wait(6) { d.isConnected() }
+        return BTResult(ok: ok, detail: ok ? "connected" : "connect failed (\(String(format: "0x%x", rc)))", device: describe(d), path: ok ? "open" : nil)
+    }
+
+    /// Closes the link but keeps the pairing: hands a multi-host device (headphones) to another Mac.
+    static func disconnect(_ address: String) -> BTResult {
+        guard let d = device(address) else { return .fail("bad address") }
+        if d.isConnected() { d.closeConnection() }
+        let off = wait(6) { !d.isConnected() }
+        return BTResult(ok: off, detail: off ? "disconnected" : "still connected after 6 s", device: describe(d))
+    }
+
     final class Pairer: NSObject, IOBluetoothDevicePairDelegate {
         var finished = false
         var error: IOReturn?
@@ -166,11 +192,11 @@ enum BTWorkerClient {
         }
     }
 
-    static func runSync(_ op: String, _ address: String, timeout: TimeInterval) -> BTResult {
+    static func runSync(_ op: String, _ address: String, _ extra: String? = nil, timeout: TimeInterval) -> BTResult {
         guard let exe = Bundle.main.executableURL else { return .fail("no executable") }
         let p = Process()
         p.executableURL = exe
-        p.arguments = ["--bt-worker", op] + (address.isEmpty ? [] : [address])
+        p.arguments = ["--bt-worker", op] + (address.isEmpty ? [] : [address]) + (extra.map { [$0] } ?? [])
         let out = Pipe()
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
@@ -187,6 +213,80 @@ enum BTWorkerClient {
         guard let line = data.split(separator: UInt8(ascii: "\n")).last,
               let r = try? JSONDecoder().decode(BTResult.self, from: Data(line)) else { return .fail("worker gave no result") }
         return r
+    }
+}
+
+// MARK: - Logitech Easy-Switch (HID++ 2.0, feature 0x1814 Change Host)
+
+/// Moves a Logitech mouse or keyboard to another of its Easy-Switch channels, as its own button does.
+/// Only the Mac it is connected to can send this, so the Mac leaving the desk hands it on.
+/// Runs in the worker. `id` is "vvvv:pppp" (hex vendor:product).
+enum LogiHost {
+    static let changeHost: (UInt8, UInt8) = (0x18, 0x14)
+
+    static func parse(_ id: String) -> (Int, Int)? {
+        let p = id.split(separator: ":")
+        guard p.count == 2, let v = Int(p[0], radix: 16), let pr = Int(p[1], radix: 16) else { return nil }
+        return (v, pr)
+    }
+
+    final class Link {
+        let dev: IOHIDDevice
+        var manager: IOHIDManager?   // keeps the device open for the life of the link
+        var reply: [UInt8] = []
+        let buf = UnsafeMutablePointer<UInt8>.allocate(capacity: 64)
+        init(_ dev: IOHIDDevice) {
+            self.dev = dev
+            IOHIDDeviceScheduleWithRunLoop(dev, CFRunLoopGetCurrent(), CFRunLoopMode.defaultMode.rawValue)
+            IOHIDDeviceRegisterInputReportCallback(dev, buf, 64, { ctx, _, _, _, id, report, len in
+                guard id == 0x11, let ctx else { return }
+                Unmanaged<Link>.fromOpaque(ctx).takeUnretainedValue().reply = Array(UnsafeBufferPointer(start: report, count: len))
+            }, Unmanaged.passUnretained(self).toOpaque())
+        }
+        /// Long HID++ report 0x11 to the device itself (index 0xff over Bluetooth). Waits for the
+        /// answer to the same feature and function when `wait` is set.
+        func call(_ feature: UInt8, _ fn: UInt8, _ params: [UInt8] = [], wait: Bool = true) -> [UInt8]? {
+            var r = [UInt8](repeating: 0, count: 20)
+            r[0] = 0x11; r[1] = 0xff; r[2] = feature; r[3] = (fn << 4) | 0x0a
+            for (i, x) in params.prefix(16).enumerated() { r[4 + i] = x }
+            reply = []
+            guard IOHIDDeviceSetReport(dev, kIOHIDReportTypeOutput, 0x11, r, r.count) == kIOReturnSuccess else { return nil }
+            guard wait else { return [] }
+            _ = BTWorker.wait(2) { self.reply.count > 4 && self.reply[2] == feature && self.reply[3] == r[3] }
+            return reply.count > 4 && reply[2] == feature ? reply : nil
+        }
+    }
+
+    /// The device and the index of its Change Host feature.
+    static func open(_ id: String) -> (Link, UInt8)? {
+        guard let (v, p) = parse(id) else { return nil }
+        let mgr = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
+        IOHIDManagerSetDeviceMatching(mgr, [kIOHIDVendorIDKey: v, kIOHIDProductIDKey: p] as CFDictionary)
+        guard IOHIDManagerOpen(mgr, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess,
+              let dev = (IOHIDManagerCopyDevices(mgr) as? Set<IOHIDDevice>)?.first else { return nil }
+        let link = Link(dev)
+        link.manager = mgr
+        guard let f = link.call(0x00, 0, [changeHost.0, changeHost.1]), f[4] != 0 else { return nil }
+        return (link, f[4])
+    }
+
+    static func info(_ id: String) -> BTResult {
+        guard let (link, idx) = open(id) else { return .fail("not connected here") }
+        guard let r = link.call(idx, 0) else { return .fail("no answer") }
+        var out = BTResult(ok: true, detail: "channel \(Int(r[5]) + 1) of \(r[4])")
+        out.hosts = Int(r[4]); out.current = Int(r[5])
+        return out
+    }
+
+    /// `channel` is 0-based. The device drops this Mac at once, so there is no answer to wait for.
+    static func set(_ id: String, channel: Int) -> BTResult {
+        guard let (link, idx) = open(id) else { return .fail("not connected here") }
+        guard let r = link.call(idx, 0) else { return .fail("no answer") }
+        let hosts = Int(r[4]), current = Int(r[5])
+        guard (0..<hosts).contains(channel) else { return .fail("channel \(channel + 1) out of 1...\(hosts)") }
+        if channel == current { return BTResult(ok: true, detail: "already on channel \(channel + 1)") }
+        _ = link.call(idx, 1, [UInt8(channel)], wait: false)
+        return BTResult(ok: true, detail: "switched from channel \(current + 1) to \(channel + 1)")
     }
 }
 
@@ -248,7 +348,81 @@ final class DeskWatcher {
 
     private func emit(_ e: DeskEvent) {
         log("desk: \(e.rawValue) monitor=\(monitorPresent ? "present" : "absent") lid=\(Self.lidClosed.map { $0 ? "closed" : "open" } ?? "?") screens=\(NSScreen.screens.count)")
+        if e == .displayWoke { checkUSBSoon() }
+        if e == .didWake, !monitorPresent { holdAwakeForMonitor() }
+        if e == .monitorArrived { endHold("monitor USB arrived") }
         onEvent?(e)
+    }
+
+    /// Measured on the MBP: after the switch wakes it, it can fall back asleep about 10 s later,
+    /// before the monitor's USB hub has enumerated, and the keyboard and webcam are left behind
+    /// until the cable is replugged. So after a wake without the monitor's USB, keep the Mac awake
+    /// for a short while, and when an external display is already online count it as user
+    /// activity (a full wake, like a key press).
+    static let usbWaitAfterWake: TimeInterval = 20
+    private var holdID: IOPMAssertionID = 0
+    private var holdTimer: DispatchWorkItem?
+
+    private func holdAwakeForMonitor() {
+        guard holdID == 0 else { return }
+        let r = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
+                                            IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                                            "Desk Handoff: waiting for the desk monitor's USB" as CFString, &holdID)
+        guard r == kIOReturnSuccess else { holdID = 0; return }
+        let external = Self.externalDisplayOnline()
+        if external {
+            var activity: IOPMAssertionID = 0
+            IOPMAssertionDeclareUserActivity("Desk Handoff: desk monitor connected" as CFString, kIOPMUserActiveLocal, &activity)
+        }
+        log("desk: holding awake up to \(Int(Self.usbWaitAfterWake)) s for monitor USB (external display \(external ? "online" : "none"))")
+        let t = DispatchWorkItem { [weak self] in self?.endHold("no monitor USB after \(Int(Self.usbWaitAfterWake)) s") }
+        holdTimer = t
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.usbWaitAfterWake, execute: t)
+    }
+
+    private func endHold(_ why: String) {
+        holdTimer?.cancel(); holdTimer = nil
+        guard holdID != 0 else { return }
+        IOPMAssertionRelease(holdID); holdID = 0
+        log("desk: awake hold ended: \(why)")
+    }
+
+    static func externalDisplayOnline() -> Bool {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 8)
+        var n: UInt32 = 0
+        guard CGGetOnlineDisplayList(8, &ids, &n) == .success else { return false }
+        return ids.prefix(Int(n)).contains { CGDisplayIsBuiltin($0) == 0 }
+    }
+
+    /// Diagnostic: the monitor's picture is here but its USB is not. macOS blocks the data of an
+    /// accessory it has not approved ("Allow accessories to connect") while video still works, so
+    /// log each USB port's authorization to tell that apart from the switch itself.
+    private var usbCheckPending = false
+    private func checkUSBSoon() {
+        guard !usbCheckPending else { return }
+        usbCheckPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self else { return }
+            self.usbCheckPending = false
+            let external = NSScreen.screens.contains { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID).map { CGDisplayIsBuiltin($0) == 0 } ?? false }
+            guard external, !self.monitorPresent else { return }
+            log("desk: external display but no monitor USB; ports: \(Self.usbPortStates().joined(separator: ", "))")
+        }
+    }
+
+    static func usbPortStates() -> [String] {
+        var iter: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOPortTransportStateUSB2"), &iter) == KERN_SUCCESS else { return [] }
+        defer { IOObjectRelease(iter) }
+        var out: [String] = []
+        var s = IOIteratorNext(iter)
+        while s != 0 {
+            func prop(_ k: String) -> Any? { IORegistryEntryCreateCFProperty(s, k as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() }
+            let active = (prop("Active") as? Bool) ?? false
+            out.append("\(active ? "active" : "idle") \(prop("AuthorizationStatusDescription") as? String ?? "?")")
+            IOObjectRelease(s); s = IOIteratorNext(iter)
+        }
+        return out
     }
 
     // USB: first-match and terminated notifications for the monitor's device.
@@ -363,6 +537,12 @@ enum DeskPolicy {
     /// Bring Trackpad Here keeps trying until the trackpad is clicked or the window closes.
     static let claimWindow: TimeInterval = 45
     static func shouldRetry(now: Date, deadline: Date) -> Bool { now < deadline }
+
+    /// Two Macs on Easy-Switch: this one on `here`, so leave to the other (channel 2 unless here is 2).
+    static func otherChannel(here: Int?) -> Int { here == 2 ? 1 : 2 }
+
+    /// How long the monitor's USB must stay gone before the devices are handed on.
+    static let leaveDebounce: TimeInterval = 1.5
 }
 
 final class DeskHandoff {
@@ -375,38 +555,130 @@ final class DeskHandoff {
     }
     private(set) var claiming = false
 
-    /// Explicit action (shortcut or menu), so it runs in dry run too. The trackpad accepts a new Mac
-    /// only once it is touched, so this asks for a click and retries until it connects.
-    func bringHere() {
-        guard let addr = device else {
-            HUD.show("Choose the Trackpad First", symbol: "exclamationmark.triangle", detail: "Settings, Desk Handoff", duration: 3)
-            return
-        }
-        guard !claiming else { return }
-        claiming = true
-        BTWorkerClient.run("status", addr, timeout: 5) { [weak self] s in
-            guard let self else { return }
-            if let d = s.device, d.connected, d.paired {
-                self.claiming = false
-                HUD.show("Trackpad Is Already Here", symbol: "checkmark.circle")
-                return
-            }
-            log("desk: bring here started")
-            HUD.show("Click the Trackpad", symbol: "hand.tap", detail: "It connects to this Mac when you click it", duration: DeskPolicy.claimWindow)
-            self.attempt(addr, deadline: Date().addingTimeInterval(DeskPolicy.claimWindow), started: Date())
+    /// Headphones that follow the desk (multipoint, so a plain connect works; no click needed).
+    var audio: String? {
+        get { defaults.string(forKey: "Desk.audio").flatMap { BTAddress.isValid($0) ? BTAddress.normalized($0) : nil } }
+        set { defaults.set(newValue, forKey: "Desk.audio") }
+    }
+
+    /// A Logitech mouse on Easy-Switch, "vvvv:pppp", and the channel (1-based) to hand it to when
+    /// leaving: the other Mac's. Learned: this Mac's own channel is recorded whenever it holds the mouse.
+    var mouse: String? {
+        get { defaults.string(forKey: "Desk.mouse").flatMap { LogiHost.parse($0) != nil ? $0 : nil } }
+        set { defaults.set(newValue, forKey: "Desk.mouse") }
+    }
+    /// Channel to hand the mouse to when leaving. Unless chosen, the one that is not this Mac's.
+    var mouseLeaveTo: Int {
+        get { defaults.object(forKey: "Desk.mouseLeaveTo") as? Int ?? DeskPolicy.otherChannel(here: mouseHere) }
+        set { defaults.set(newValue, forKey: "Desk.mouseLeaveTo") }
+    }
+    /// This Mac's own channel (1-based), learned while it holds the mouse.
+    var mouseHere: Int? { defaults.object(forKey: "Desk.mouseHere") as? Int }
+
+    func learnMouseChannel() {
+        guard let m = mouse else { return }
+        BTWorkerClient.run("mouse-info", m, timeout: 6) { r in
+            guard r.ok, let c = r.current else { return }
+            if defaults.object(forKey: "Desk.mouseHere") as? Int != c + 1 { log("desk: mouse is on channel \(c + 1) here") }
+            defaults.set(c + 1, forKey: "Desk.mouseHere")
         }
     }
 
-    private func attempt(_ addr: String, deadline: Date, started: Date, tries: Int = 1) {
+    /// Bumped whenever the monitor arrives or leaves. A connect loop started under an older value
+    /// stops: measured, an Air that kept trying after a quick switch back took the trackpad from the MBP.
+    private(set) var generation = 0
+    private func current(_ g: Int) -> Bool { g == generation }
+
+    /// Monitor left: hand everything on now, not at sleep (a quick switch back may never sleep).
+    func monitorLeft() {
+        generation += 1
+        claiming = false
+        let gen = generation
+        // A USB blip while you work must not throw the mouse to the other Mac: act only if the
+        // monitor is still gone a moment later.
+        DispatchQueue.main.asyncAfter(deadline: .now() + DeskPolicy.leaveDebounce) { [weak self] in
+            guard let self, self.current(gen), !DeskWatcher.shared.monitorPresent else { return }
+            guard !isDryRun else { log("desk: [dry] monitor left, would hand the devices on"); return }
+            self.leave("monitor left", done: nil)
+        }
+    }
+
+    /// Monitor arrived: bring the trackpad (needs a touch) and connect the headphones (in parallel).
+    func monitorArrived() {
+        generation += 1
+        bringHere(automatic: true)
+        // The other Mac hands the mouse over as it leaves; once it is here, note this Mac's channel.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in self?.learnMouseChannel() }
+        guard let a = audio else { return }
+        if isDryRun { log("desk: [dry] would connect the headphones"); return }
+        connectAudio(a, deadline: Date().addingTimeInterval(DeskPolicy.claimWindow), started: Date(), gen: generation)
+    }
+
+    /// The other Mac frees its multipoint slot only as it goes to sleep, a second or more after the
+    /// monitor arrives here; until then the headphones refuse a third host. So keep trying.
+    private func connectAudio(_ a: String, deadline: Date, started: Date, gen: Int, tries: Int = 1) {
+        BTWorkerClient.run("connect", a, timeout: 20) { [weak self] r in
+            guard let self else { return }
+            let secs = Int(Date().timeIntervalSince(started))
+            if !self.current(gen) {
+                // The monitor moved on while this ran: do not keep headphones the desk has left.
+                log("desk: headphones connect outdated (\(r.detail)), stopping")
+                if r.ok, r.detail != "already connected", !DeskWatcher.shared.monitorPresent {
+                    BTWorkerClient.run("disconnect", a, timeout: 8) { _ in }
+                }
+            } else if r.ok {
+                log("desk: headphones: \(r.detail) after \(tries) tries in \(secs) s")
+                if r.detail != "already connected" { HUD.show("Headphones Connected", symbol: "headphones") }
+            } else if DeskPolicy.shouldRetry(now: Date(), deadline: deadline), DeskWatcher.shared.monitorPresent {
+                log("desk: headphones try \(tries) failed: \(r.detail)")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.connectAudio(a, deadline: deadline, started: started, gen: gen, tries: tries + 1) }
+            } else {
+                log("desk: headphones gave up after \(tries) tries in \(secs) s: \(r.detail)")
+            }
+        }
+    }
+
+    /// Explicit action (shortcut or menu), so it runs in dry run too. The trackpad accepts a new Mac
+    /// only once it is touched, so this asks for a click and retries until it connects.
+    /// `automatic`: started by the monitor arriving rather than by the user, so it stays quiet when
+    /// the trackpad is already here and only logs in dry run.
+    func bringHere(automatic: Bool = false) {
+        guard let addr = device else {
+            if !automatic { HUD.show("Choose the Trackpad First", symbol: "exclamationmark.triangle", detail: "Settings, Desk Handoff", duration: 3) }
+            return
+        }
+        guard !claiming else { return }
+        if automatic, isDryRun { log("desk: [dry] monitor arrived, would bring the trackpad here"); return }
+        claiming = true
+        let gen = generation
+        BTWorkerClient.run("status", addr, timeout: 5) { [weak self] s in
+            guard let self else { return }
+            guard self.current(gen) else { return }
+            if let d = s.device, d.connected, d.paired {
+                self.claiming = false
+                if !automatic { HUD.show("Trackpad Is Already Here", symbol: "checkmark.circle") }
+                return
+            }
+            log("desk: bring here started\(automatic ? " (monitor arrived)" : "")")
+            HUD.show("Click the Trackpad", symbol: "hand.tap", detail: "It connects to this Mac when you click it", duration: DeskPolicy.claimWindow)
+            self.attempt(addr, deadline: Date().addingTimeInterval(DeskPolicy.claimWindow), started: Date(), gen: gen)
+        }
+    }
+
+    private func attempt(_ addr: String, deadline: Date, started: Date, gen: Int, tries: Int = 1) {
         BTWorkerClient.run("claim", addr, timeout: 25) { [weak self] r in
             guard let self else { return }
-            if r.ok {
+            if !self.current(gen) {
+                log("desk: claim outdated (\(r.detail)), stopping")
+                // Claimed after the monitor left: give it straight back.
+                if r.ok, !DeskWatcher.shared.monitorPresent { self.leave("late claim", done: nil) }
+            } else if r.ok {
                 self.claiming = false
                 log("desk: trackpad claimed after \(tries) tries in \(Int(Date().timeIntervalSince(started))) s")
                 HUD.show("Trackpad Connected", symbol: "checkmark.circle")
             } else if DeskPolicy.shouldRetry(now: Date(), deadline: deadline) {
                 log("desk: claim try \(tries) failed: \(r.detail)")
-                self.attempt(addr, deadline: deadline, started: started, tries: tries + 1)
+                self.attempt(addr, deadline: deadline, started: started, gen: gen, tries: tries + 1)
             } else {
                 self.claiming = false
                 log("desk: bring here gave up after \(tries) tries: \(r.detail)")
@@ -416,18 +688,41 @@ final class DeskHandoff {
         }
     }
 
-    /// System sleep waits for this (the release takes well under a second).
+    /// System sleep waits for this (the release takes well under a second). Usually the monitor
+    /// leaving has already handed everything on, and this finds nothing left to do.
     func releaseBeforeSleep(_ done: @escaping () -> Void) {
         let action = DeskPolicy.beforeSleep(monitorPresent: DeskWatcher.shared.monitorPresent, hasDevice: device != nil, dryRun: isDryRun)
-        guard action != .nothing, let addr = device else { done(); return }
+        guard action != .nothing else { done(); return }
         if action == .logOnly { log("desk: [dry] would release the trackpad before sleep"); flushLog(); done(); return }
-        let t0 = Date()
-        DispatchQueue.global(qos: .userInteractive).async {
-            // The worker releases only over a live link, so a trackpad that is not here is left alone.
-            let r = BTWorkerClient.runSync("release", addr, timeout: 8)
-            log("desk: release before sleep: \(r.detail) in \(Int(Date().timeIntervalSince(t0) * 1000)) ms")
+        leave("before sleep", done: done)
+    }
+
+    /// One at a time: the monitor leaving and the sleep that follows both call this.
+    private let leaveQueue = DispatchQueue(label: "desk.leave", qos: .userInteractive)
+
+    /// Mouse to the other Mac's channel, headphones off, trackpad released. Each step is a no-op
+    /// when that device is not here.
+    private func leave(_ why: String, done: (() -> Void)?) {
+        let mouse = self.mouse, leaveTo = mouseLeaveTo, audio = self.audio, trackpad = device
+        leaveQueue.async {
+            let t0 = Date()
+            func ms() -> Int { Int(Date().timeIntervalSince(t0) * 1000) }
+            if let m = mouse {
+                var r = BTWorkerClient.runSync("mouse-host", m, String(leaveTo - 1), timeout: 6)
+                // "no answer": it was mid-reconnect; one more go.
+                if !r.ok, r.detail == "no answer" { r = BTWorkerClient.runSync("mouse-host", m, String(leaveTo - 1), timeout: 6) }
+                log("desk: \(why): mouse \(r.detail) in \(ms()) ms")
+            }
+            if let a = audio {
+                let h = BTWorkerClient.runSync("disconnect", a, timeout: 8)
+                log("desk: \(why): headphones \(h.detail) in \(ms()) ms")
+            }
+            if let t = trackpad {
+                let r = BTWorkerClient.runSync("release", t, timeout: 8)
+                log("desk: \(why): trackpad \(r.detail) in \(ms()) ms")
+            }
             flushLog()
-            DispatchQueue.main.async { done() }
+            if let done { DispatchQueue.main.async { done() } }
         }
     }
 }

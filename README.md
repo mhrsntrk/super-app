@@ -86,8 +86,9 @@ through your own iCloud Drive: the settings file and items you drop on the shelf
    screenshots, text and QR capture, pin), which features to turn on (it spots BetterTouchTool,
    Rectangle Pro, CleanShot X and Paste if they are running and offers to quit them), and Live or
    Dry Run. Reopen it any time from the menu: **Setup Guide…**
-3. A pixel S badge stays in the menu bar, outlined while in dry run. In dry run, gestures and
-   shortcuts are recognised and written to `~/Library/Logs/SuperApp.log` instead of acting.
+3. A pixel S badge stays in the menu bar, outlined while in dry run. In dry run, gestures,
+   shortcuts and Desk Handoff's automatic moves are recognised and written to
+   `~/Library/Logs/SuperApp.log` instead of acting.
 4. Keep macOS's own 3-finger gestures off in System Settings › Trackpad, or both fire.
 
 Hold ⌘ on its own for a second at any time to see every active shortcut and gesture.
@@ -143,6 +144,13 @@ connected while muted, and the menu-bar badge turns red. Keep Awake blocks idle 
 time, display included or not. The colour picker copies any pixel as HEX, `rgb()`, `hsl()` or a
 SwiftUI `Color`, converted to sRGB first.
 
+**Desk Handoff.** For two Macs on one desk monitor behind a USB-C switch. When the monitor's USB
+arrives on a Mac, your Bluetooth trackpad, Logitech Easy-Switch mouse and headphones follow it:
+the Mac you leave moves the mouse to the other Mac's channel, disconnects the headphones and
+releases the trackpad; the Mac you arrive at connects the headphones, and the trackpad joins at your
+first touch. Keyboard and webcam plugged into the monitor switch with it. Works with both lids
+closed. Off by default; pick the devices on each Mac in **Settings › Desk Handoff**.
+
 **Settings.** One window, drawn as the controls page of a 90s handheld manual: every shortcut is
 numbered on a keyboard drawing and can be rebound by clicking its key cell. Settings and
 shortcuts sync between your Macs through iCloud Drive, per setting, so changes on two Macs do not
@@ -171,6 +179,7 @@ All of these can be changed in **Settings › Shortcuts**.
 | ⌃⌥D | Show or hide the shelf | Drag shelf |
 | ⌃⌥A | Actions on the selected text | Selection actions |
 | ⌃⌥M | Mute or unmute the microphone | Mic mute |
+| ⌃⌥T | Bring the trackpad here | Desk Handoff |
 | Hold ⌘ | Cheat sheet | Cheat sheet |
 
 ## Privacy and security
@@ -191,6 +200,8 @@ All of these can be changed in **Settings › Shortcuts**.
   Developer ID team (Apple-anchored certificate) and passes Gatekeeper; anything else is discarded.
   It goes in when you choose **Install and Relaunch** or when you quit. Turn the daily check off in
   Quick Settings (⌥-click the menu).
+- **Desk Handoff asks for Bluetooth** only when you turn it on. It talks to the devices you pick and
+  to nothing else; the devices and the mouse channel stay on each Mac and are not synced.
 - **It is not sandboxed and uses a private framework.** Gestures need `MultitouchSupport`, and global
   shortcuts, event posting and window control need Accessibility. That is why Super App ships as a
   Developer ID signed, hardened-runtime, notarized download and not through the App Store.

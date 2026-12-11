@@ -276,6 +276,10 @@ private struct FeaturesStep: View {
             PageHeader(title: "Features", subtitle: "Turn on what you want. Parts that replace another app start off until that app is quit.")
             group("Replaces another app", [.gestures, .windowKeys, .snapping, .screenshots, .clipboard])
             group("Extras", [.scan, .mic, .shelf, .selectionBar, .shrinkImages, .layouts, .cheatSheet])
+            group("Two Macs, one desk", [.desk])
+            if Module.desk.isOn {
+                DeskDevicesForm(compact: true).padding(.leading, 16)
+            }
         }
     }
 
