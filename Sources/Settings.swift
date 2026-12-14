@@ -16,10 +16,11 @@ enum Module: String, CaseIterable {
     case selectionBar = "Selection Actions"
     case shelf = "Drag Shelf"
     case desk = "Desk Handoff"
+    case monitor = "System Monitor"
 
     /// Window and screenshot modules start off: Rectangle Pro and CleanShot X
     /// own those hotkeys until they are quit.
-    var defaultOn: Bool { [.gestures, .mic, .scan, .cheatSheet, .shrinkImages, .selectionBar, .shelf].contains(self) }
+    var defaultOn: Bool { [.gestures, .mic, .scan, .cheatSheet, .shrinkImages, .selectionBar, .shelf, .monitor].contains(self) }
 
     /// Shown inside the module's submenu.
     var replaces: String? {
@@ -33,6 +34,7 @@ enum Module: String, CaseIterable {
         case .shelf: return "Replaces Yoink, Dropover, Archiver and PDF Squeezer."
         case .layouts: return "Moves windows when displays change. Rectangle Pro does not do this."
         case .desk: return "Moves your Bluetooth trackpad, mouse and headphones to the Mac the desk monitor is on."
+        case .monitor: return "Replaces iStat Menus for a look at CPU, GPU, memory and network."
         }
     }
 

@@ -624,8 +624,10 @@ struct UtilitiesPage: View {
     var body: some View {
         let _ = model.tick
         VStack(alignment: .leading, spacing: 0) {
-            PageHeader(title: "Utilities", subtitle: "Microphone, Keep Awake and the colour picker.")
-            BindingsBlock(modules: [(.mic, "Mutes every app. Input: \(Mic.shared.deviceDescription).")], showDiagram: false, model: model)
+            PageHeader(title: "Utilities", subtitle: "Microphone, system monitor, Keep Awake and the colour picker.")
+            BindingsBlock(modules: [(.mic, "Mutes every app. Input: \(Mic.shared.deviceDescription)."),
+                                    (.monitor, "CPU, GPU, memory and network, with the busiest processes and power controls.")],
+                          showDiagram: false, model: model)
             SectionTitle(text: "Keep Awake")
             HStack {
                 Text(KeepAwake.shared.statusText).font(.system(size: 13)).foregroundStyle(Ink.ink)

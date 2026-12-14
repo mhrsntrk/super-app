@@ -36,6 +36,7 @@ enum TestRunner {
         gestureRecognizer()
         await shelfActions()
         extraTests()
+        monitorTests()
         print("\n\(passes) passed, \(failures) failed")
         return failures == 0 ? 0 : 1
     }
@@ -436,6 +437,71 @@ enum TestRunner {
     }
 
     /// Filled in by later groups (mic bookkeeping, layouts, defaults migration).
+    static func monitorTests() {
+        section("System Monitor")
+        // Two cores: (user, system, idle, nice). Core 0 half busy, core 1 idle.
+        let a: [UInt32] = [100, 50, 1000, 0, 10, 10, 500, 0]
+        let b: [UInt32] = [150, 100, 1100, 0, 10, 10, 600, 0]
+        let u = MonitorMath.coreUsage(prev: a, cur: b)
+        check("core usage per core", u.cores.count == 2 && abs(u.cores[0] - 0.5) < 1e-9 && u.cores[1] == 0, "\(u.cores)")
+        check("user and system share of all cores", abs(u.user - 1.0 / 6) < 1e-9 && abs(u.system - 1.0 / 6) < 1e-9, "\(u.user) \(u.system)")
+        // A 32-bit tick counter that wrapped between samples still gives a small, positive delta.
+        let w = MonitorMath.coreUsage(prev: [UInt32.max - 9, 0, UInt32.max - 9, 0], cur: [10, 0, 10, 0])
+        check("tick counter wrap", abs(w.cores[0] - 0.5) < 1e-9, "\(w.cores)")
+        check("empty ticks give no cores", MonitorMath.coreUsage(prev: [], cur: b).cores.isEmpty)
+
+        check("network rate", MonitorMath.rate(prev: 1000, cur: 5000, seconds: 2) == 2000)
+        check("counter reset is zero traffic, not negative", MonitorMath.rate(prev: 5000, cur: 100, seconds: 2) == 0)
+        check("first sample has no rate", MonitorMath.rate(prev: 0, cur: 5000, seconds: 0) == 0)
+        check("Wi-Fi and Ethernet count", MonitorMath.countsTraffic("en0") && MonitorMath.countsTraffic("en7"))
+        check("tunnels, loopback, AirDrop and bridges do not",
+              !["utun3", "lo0", "awdl0", "llw0", "bridge0", "ap1", "anpi0"].contains(where: MonitorMath.countsTraffic))
+
+        let m = MemoryBreakdown.from(anonymous: 100, purgeable: 10, external: 50, wired: 20, compressor: 5, pageSize: 16384, total: 1 << 30)
+        check("app memory leaves out purgeable", m.app == 90 * 16384)
+        check("used = app + wired + compressed", m.used == (90 + 20 + 5) * 16384)
+        check("cached = file-backed + purgeable", m.cached == 60 * 16384)
+        check("purgeable above anonymous does not underflow",
+              MemoryBreakdown.from(anonymous: 5, purgeable: 10, external: 0, wired: 0, compressor: 0, pageSize: 4096, total: 1).app == 0)
+
+        check("rate text", MonitorMath.rateText(512) == "512 B/s" && MonitorMath.rateText(12_400) == "12 KB/s"
+              && MonitorMath.rateText(4_250_000) == "4.2 MB/s", MonitorMath.rateText(4_250_000))
+        check("bytes text", MonitorMath.bytesText(36 << 30) == "36.0 GB" && MonitorMath.bytesText(677 << 20) == "677 MB")
+        check("percent clamps below zero", MonitorMath.percent(-0.2) == "0%" && MonitorMath.percent(0.376) == "38%")
+        check("uptime text", MonitorMath.uptimeText(2 * 86400 + 18 * 3600 + 120) == "2d 18h" && MonitorMath.uptimeText(3700) == "1h 1m")
+
+        let ps = """
+          678    88  14.8 278240 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+         2441   501  34.1 6408432 /Applications/Zen.app/Contents/MacOS/plugin-container.app/Contents/MacOS/plugin-container
+         1076   501   1.0 246560 /Library/Application Support/Logi/agent
+        garbage line
+        """
+        let rows = MonitorMath.parsePS(ps)
+        check("ps rows parse, junk skipped", rows.count == 3, "\(rows.count)")
+        check("ps path with spaces kept whole", rows.last?.path == "/Library/Application Support/Logi/agent" && rows.last?.name == "agent")
+        check("ps RSS is KB", rows.first?.memory == 278240 * 1024 && rows.first?.uid == 88 && rows.first?.cpu == 14.8)
+
+        let held = MonitorModel.holdingOrder(
+            [ProcRow(pid: 1, uid: 0, cpu: 90, memory: 0, path: "", name: "a"), ProcRow(pid: 2, uid: 0, cpu: 10, memory: 0, path: "", name: "b")],
+            latest: [2: ProcRow(pid: 2, uid: 0, cpu: 95, memory: 0, path: "", name: "b")])
+        check("held list keeps order, updates values, drops ended processes", held.map(\.pid) == [2] && held[0].cpu == 95)
+        check("System Monitor is on by default", Module.monitor.defaultOn)
+        check("System Monitor has a hotkey with no default conflict",
+              hotkey("monitor.toggle").map { hk in !hotkeys.contains { $0.id != hk.id && $0.defaultCombo == hk.defaultCombo } } == true)
+        check("System Monitor copy has no em-dash", !(Module.monitor.replaces ?? "").contains("\u{2014}"))
+
+        // Live read-only sanity: values exist and are in range (no assertion on load).
+        let sampler = MonitorSampler()
+        _ = sampler.sample()
+        let s = sampler.sample()
+        check("live: one bar per logical core", s.cores.count == ProcessInfo.processInfo.processorCount, "\(s.cores.count)")
+        check("live: usage within 0...1", s.cores.allSatisfy { (0...1).contains($0) } && (0...1).contains(s.total))
+        check("live: memory total is physical memory, used below it",
+              s.memory.total == ProcessInfo.processInfo.physicalMemory && s.memory.used > 0 && s.memory.used <= s.memory.total)
+        check("live: interface counters read", !MonitorSampler.interfaceCounters().isEmpty)
+        check("live: ps sees processes of other users", MonitorSampler.processes().contains { $0.uid != getuid() })
+    }
+
     static func extraTests() {
         section("Mic bookkeeping")
         var book = MicBook()

@@ -48,6 +48,7 @@ is narrow:
 | Lungo | Keep Awake with durations, plus blocking idle sleep | |
 | Yoink, Dropover | Drag shelf with actions, kept in iCloud Drive | Multiple shelves |
 | PopClip | A bar of actions on selected text | Extensions |
+| iStat Menus | A window (⌥⌘Z) with CPU per core, GPU, memory and pressure, network, the busiest processes and power controls | Menu-bar meters, sensors, fans, battery, disks, per-process network |
 
 ## How it works
 
@@ -144,6 +145,15 @@ connected while muted, and the menu-bar badge turns red. Keep Awake blocks idle 
 time, display included or not. The colour picker copies any pixel as HEX, `rgb()`, `hsl()` or a
 SwiftUI `Color`, converted to sRGB first.
 
+**System Monitor.** ⌥⌘Z opens a window with CPU (per efficiency and performance core, load),
+GPU, memory (as Activity Monitor counts it, with pressure and swap), network (rates, Wi-Fi signal,
+totals) and thermal state, each with a graph of the last three minutes. The busiest processes, by
+CPU or memory, can be quit, force quit, or moved to the background (efficiency cores, low priority).
+The footer turns Low Power Mode off or on and flushes the DNS cache (both ask for your password
+through macOS's own prompt), and sets Keep Awake. It reads Mach, sysctl and IOKit counters every two
+seconds while on, and lists processes only while the window is open. Click elsewhere to close it,
+or pin it to keep it open.
+
 **Desk Handoff.** For two Macs on one desk monitor behind a USB-C switch. When the monitor's USB
 arrives on a Mac, your Bluetooth trackpad, Logitech Easy-Switch mouse and headphones follow it:
 the Mac you leave moves the mouse to the other Mac's channel, disconnects the headphones and
@@ -180,6 +190,7 @@ All of these can be changed in **Settings › Shortcuts**.
 | ⌃⌥A | Actions on the selected text | Selection actions |
 | ⌃⌥M | Mute or unmute the microphone | Mic mute |
 | ⌃⌥T | Bring the trackpad here | Desk Handoff |
+| ⌥⌘Z | Show or hide System Monitor | System Monitor |
 | Hold ⌘ | Cheat sheet | Cheat sheet |
 
 ## Privacy and security
@@ -236,7 +247,8 @@ The app binary is `Super App.app/Contents/MacOS/SuperApp`.
 | `--test-mic` | Mutes the current microphone for about a second and checks it comes back. |
 | `--test-shelf <dir>` | Runs every shelf action in a temporary folder and renders the shelf. |
 | `--render-settings <dir>` | Renders every settings page in light and dark to PNG. |
-| `--render-panels <dir>` | Renders the clipboard picker, QR panel and HUD. |
+| `--render-panels <dir>` | Renders the clipboard picker, QR panel, HUD and System Monitor. |
+| `--monitor-dump` | Prints three live System Monitor samples, for checking against Activity Monitor, and exits. |
 | `--open-settings` | Opens the settings window at launch. |
 
 ## Building from source

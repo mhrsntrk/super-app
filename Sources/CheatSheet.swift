@@ -9,7 +9,7 @@ struct CheatSheetContent: View {
     var compact = false
 
     private var groups: [(String, [Hotkey])] {
-        [("Windows", [Module.windowKeys]), ("Capture & Scan", [.screenshots, .scan]), ("Clipboard, Shelf & Mic", [.clipboard, .shelf, .selectionBar, .mic])]
+        [("Windows", [Module.windowKeys]), ("Capture & Scan", [.screenshots, .scan]), ("Clipboard, Shelf & Mic", [.clipboard, .shelf, .selectionBar, .mic]), ("Utilities", [.monitor])]
             .map { g in (g.0, hotkeys.filter { hk in g.1.contains(hk.module) && hk.module.isOn && hk.combo != nil }) }
             .filter { !$0.1.isEmpty }
     }

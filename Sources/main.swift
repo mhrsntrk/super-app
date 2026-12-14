@@ -82,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                            appearance: dark ? .darkAqua : .aqua, to: URL(fileURLWithPath: "\(dir)/hud-muted-\(sfx).png"))
                 HUD.render("Microphone On", symbol: "mic.fill", tint: nil, detail: "MacBook Pro Microphone",
                            appearance: dark ? .darkAqua : .aqua, to: URL(fileURLWithPath: "\(dir)/hud-on-\(sfx).png"))
+                MonitorPanel.render(to: URL(fileURLWithPath: "\(dir)/monitor-\(sfx).png"), dark: dark)
                 HUD.render("Click the Trackpad", symbol: "hand.tap", tint: nil, detail: "It connects to this Mac when you click it",
                            appearance: dark ? .darkAqua : .aqua, to: URL(fileURLWithPath: "\(dir)/hud-desk-\(sfx).png"))
             }
@@ -100,6 +101,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 m.set(false)
                 log("testmic after unmute: muted=\(m.isMuted) wantMuted=\(m.wantMuted) flag=\(defaults.bool(forKey: "Mic.muted"))")
+            }
+        }
+        if CommandLine.arguments.contains("--monitor-dump") {
+            // Prints three live samples 2 s apart, for checking against Activity Monitor; then exits.
+            DispatchQueue.global().async {
+                let sm = MonitorSampler()
+                _ = sm.sample()
+                for _ in 0..<3 {
+                    Thread.sleep(forTimeInterval: 2)
+                    let s = sm.sample()
+                    print("cpu \(MonitorMath.percent(s.total)) cores \(s.cores.map { MonitorMath.percent($0) }) kinds \(Machine.coreKinds.joined())")
+                    print("mem used \(MonitorMath.bytesText(s.memory.used)) app \(MonitorMath.bytesText(s.memory.app)) wired \(MonitorMath.bytesText(s.memory.wired)) compressed \(MonitorMath.bytesText(s.memory.compressed)) cached \(MonitorMath.bytesText(s.memory.cached)) pressure \(s.pressure) swap \(s.swapUsed)")
+                    print("gpu \(String(describing: s.gpu)) cores \(String(describing: Machine.gpuCores))")
+                    print("net down \(MonitorMath.rateText(s.net.down)) up \(MonitorMath.rateText(s.net.up)) \(s.net.interfaceKind) \(s.net.interface) \(s.net.address) \(s.net.wifi ?? "-")")
+                }
+                let t0 = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
+                for _ in 0..<50 { _ = sm.sample(detail: false) }
+                print("cpu time per background sample: \((clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - t0) / 50 / 1000) µs")
+                print("top", MonitorSampler.processes().sorted { $0.cpu > $1.cpu }.prefix(5).map { "\($0.name) \($0.cpu)% \(MonitorMath.bytesText($0.memory))" })
+                exit(0)
             }
         }
         if let i = CommandLine.arguments.firstIndex(of: "--render-picker"), i + 1 < CommandLine.arguments.count {
@@ -238,6 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ShelfStore.shared.relocateIfNeeded()
         // Desk Handoff touches Bluetooth only when on, so users who never turn it on get no prompt.
         // `Desk.logOnly` runs just the watcher, to record events on real hardware.
+        if active(.monitor) { MonitorModel.shared.start() } else { MonitorModel.shared.stop(); MonitorPanel.shared.hide() }
         if active(.desk) || defaults.bool(forKey: "Desk.logOnly") { DeskWatcher.shared.start() } else { DeskWatcher.shared.stop() }
         DeskWatcher.shared.onWillSleep = active(.desk) ? DeskHandoff.shared.releaseBeforeSleep : nil
         // The monitor's USB device arriving means this Mac is now the one at the desk.
@@ -306,7 +328,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                     ("cap.toolbar", "Screenshot or Record…", "camera.viewfinder"),
                                     ("scan.text", "Copy Text from Screen", "text.viewfinder"),
                                     ("scan.qr", "Scan QR Code", "qrcode.viewfinder"),
-                                    ("desk.bringHere", "Bring Trackpad Here", "hand.tap")] {
+                                    ("desk.bringHere", "Bring Trackpad Here", "hand.tap"),
+                                    ("monitor.toggle", "System Monitor", "gauge.with.dots.needle.33percent")] {
             if let it = hotkeyAction(id, title, symbol) { menu.addItem(it); added += 1 }
         }
         if Module.shelf.isOn {
