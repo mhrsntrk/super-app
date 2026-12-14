@@ -120,7 +120,7 @@ let hotkeys: [Hotkey] = [
     Hotkey(id: "mic.toggle", defaultCombo: .init(key: 46, mods: ctrlOpt), title: "Toggle Microphone Mute", module: .mic) { Mic.shared.toggle() },
     Hotkey(id: "desk.bringHere", defaultCombo: .init(key: 17, mods: ctrlOpt), title: "Bring Trackpad Here", module: .desk) { DeskHandoff.shared.bringHere() },
     // Appended last: a hotkey's registration id is its index here.
-    Hotkey(id: "monitor.toggle", defaultCombo: .init(key: 6, mods: cmdOpt), title: "Show or Hide System Monitor", module: .monitor) { MonitorPanel.shared.toggle() },
+    Hotkey(id: "monitor.toggle", defaultCombo: .init(key: 7, mods: cmdShift), title: "Show or Hide System Monitor", module: .monitor) { MonitorPanel.shared.toggle() },
 ]
 
 func hotkey(_ id: String) -> Hotkey? { hotkeys.first { $0.id == id } }
