@@ -566,11 +566,14 @@ final class MonitorModel: ObservableObject {
         s.thermal = .nominal
         sample = s
         let n = Self.historyLength
-        cpuHistory = (0..<n).map { 0.2 + 0.15 * sin(Double($0) / 6) + ($0 % 17 == 0 ? 0.4 : 0) }
-        gpuHistory = (0..<n).map { 0.1 + 0.3 * max(0, sin(Double($0) / 9)) }
-        memHistory = (0..<n).map { 0.55 + 0.01 * Double($0 % 9) }
-        downHistory = (0..<n).map { 1_500_000 + 3_000_000 * max(0, sin(Double($0) / 5)) }
-        upHistory = (0..<n).map { 200_000 + 150_000 * max(0, cos(Double($0) / 7)) }
+        // Small typed steps: older Swift (CI) gives up on these as single expressions.
+        func wave(_ period: Double, _ f: (Double) -> Double) -> [Double] { (0..<n).map { (i: Int) -> Double in f(Double(i) / period) } }
+        cpuHistory = wave(6) { (x: Double) -> Double in 0.2 + 0.15 * sin(x) }
+        for i in stride(from: 0, to: n, by: 17) { cpuHistory[i] += 0.4 }
+        gpuHistory = wave(9) { (x: Double) -> Double in 0.1 + 0.3 * max(0, sin(x)) }
+        memHistory = (0..<n).map { (i: Int) -> Double in 0.55 + 0.01 * Double(i % 9) }
+        downHistory = wave(5) { (x: Double) -> Double in 1_500_000 + 3_000_000 * max(0, sin(x)) }
+        upHistory = wave(7) { (x: Double) -> Double in 200_000 + 150_000 * max(0, cos(x)) }
         let me = getuid()
         processes = [
             ProcRow(pid: 99_901, uid: me, cpu: 84.2, memory: 3_100 << 20, path: "", name: "Zen"),
