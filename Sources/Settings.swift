@@ -17,6 +17,7 @@ enum Module: String, CaseIterable {
     case shelf = "Drag Shelf"
     case desk = "Desk Handoff"
     case monitor = "System Monitor"
+    case sliders = "Trackpad Sliders"
 
     /// Window and screenshot modules start off: Rectangle Pro and CleanShot X
     /// own those hotkeys until they are quit.
@@ -29,7 +30,7 @@ enum Module: String, CaseIterable {
         case .windowKeys, .snapping: return "Replaces Rectangle Pro. Quit it before turning on."
         case .screenshots: return "Replaces CleanShot X. Quit it before turning on."
         case .clipboard: return "Replaces Paste. Quit it before turning on."
-        case .mic, .scan, .cheatSheet, .selectionBar: return nil
+        case .mic, .scan, .cheatSheet, .selectionBar, .sliders: return nil
         case .shrinkImages: return "Replaces Clop and Squash for copied images."
         case .shelf: return "Replaces Yoink, Dropover, Archiver and PDF Squeezer."
         case .layouts: return "Moves windows when displays change. Rectangle Pro does not do this."

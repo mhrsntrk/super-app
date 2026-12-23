@@ -61,7 +61,7 @@ final class SettingsSync {
     let device = Host.current().localizedName ?? "This Mac"
 
     func isSynced(_ key: String) -> Bool {
-        key.hasPrefix("Module.") || key.hasPrefix("Hotkey.") || key.hasPrefix("Gesture.") || key.hasPrefix("CheatSheet.") ||
+        key.hasPrefix("Module.") || key.hasPrefix("Hotkey.") || key.hasPrefix("Gesture.") || key.hasPrefix("CheatSheet.") || key.hasPrefix("Sliders.") ||
             ["Color.format", "KeepAwake.display", "Layouts.autoRemember", "Selection.trigger", "Shelf.iCloud", "Updates.check", "Updates.installOnQuit"].contains(key)
     }
 

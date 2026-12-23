@@ -278,6 +278,58 @@ enum HUD {
         p.orderOut(nil)
     }
 
+    // MARK: Level (sliders)
+
+    private static var levelPanel: NSPanel?
+    private static var levelHide: DispatchWorkItem?
+
+    /// A level that follows a finger: updates in place and stays silent to VoiceOver until `announceLevel`.
+    static func level(_ title: String, symbol: String, detail: String, level: Float) {
+        let p = levelPanel ?? {
+            let p = make()
+            let v = LevelView(frame: p.contentView!.bounds)
+            v.autoresizingMask = [.width, .height]
+            p.contentView!.addSubview(v)
+            return p
+        }()
+        levelPanel = p
+        let v = p.contentView!.subviews[0] as! LevelView
+        v.title = title; v.symbol = symbol; v.detail = detail; v.level = level
+        if levelHide == nil {   // first update of a slide: place it, and clear any other card
+            panel?.orderOut(nil)
+            let m = NSEvent.mouseLocation
+            guard let s = NSScreen.screens.first(where: { NSMouseInRect(m, $0.frame, false) }) ?? NSScreen.main ?? NSScreen.screens.first else { return }
+            p.setFrame(NSRect(x: s.frame.midX - 150, y: s.visibleFrame.minY + 90, width: 300, height: 92), display: false)
+            p.orderFrontRegardless()
+        }
+        p.alphaValue = 1
+        v.needsDisplay = true
+        levelHide?.cancel()
+        let w = DispatchWorkItem { levelHide = nil; p.orderOut(nil) }
+        levelHide = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: w)
+    }
+
+    static func announceLevel(_ title: String, _ level: Float) {
+        guard let p = levelPanel else { return }
+        NSAccessibility.post(element: p, notification: .announcementRequested,
+                             userInfo: [.announcement: "\(title) \(SliderMath.percent(level))", .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+    }
+
+    static func renderLevel(_ title: String, symbol: String, detail: String, level l: Float, appearance: NSAppearance.Name, to url: URL) {
+        level(title, symbol: symbol, detail: detail, level: l)
+        guard let p = levelPanel, let v = p.contentView else { return }
+        v.appearance = NSAppearance(named: appearance)
+        v.layoutSubtreeIfNeeded(); v.display()
+        if let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: url)
+        }
+        v.appearance = nil
+        levelHide?.cancel(); levelHide = nil
+        p.orderOut(nil)
+    }
+
     private static func make() -> NSPanel {
         let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false

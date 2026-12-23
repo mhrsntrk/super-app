@@ -178,3 +178,35 @@ extension Gesture {
         }
     }
 }
+
+/// A trackpad with one slider zone marked and a red up-and-down arrow in it.
+struct SliderGlyph: View {
+    let side: SliderSide
+    let share: CGFloat
+    var width: CGFloat = 64
+    var height: CGFloat = 44
+
+    var body: some View {
+        Canvas { ctx, size in
+            let k = size.height / 44
+            let pad = CGRect(x: 2, y: 4 * k, width: size.width - 4, height: size.height - 8 * k)
+            let outline = Path(roundedRect: pad, cornerRadius: 5 * k)
+            ctx.fill(outline, with: .color(Ink.key))
+            let w = pad.width * share
+            let zone = CGRect(x: side == .left ? pad.minX : pad.maxX - w, y: pad.minY, width: w, height: pad.height)
+            var inner = ctx
+            inner.clip(to: outline)
+            inner.fill(Path(zone), with: .color(Ink.rule))
+            ctx.stroke(outline, with: .color(Ink.ink), lineWidth: 1.25)
+            let x = zone.midX, top = pad.minY + 6 * k, bottom = pad.maxY - 6 * k, head: CGFloat = 3.5
+            var a = Path()
+            a.move(to: CGPoint(x: x, y: top)); a.addLine(to: CGPoint(x: x, y: bottom))
+            for (tip, back) in [(top, top + 4), (bottom, bottom - 4)] {
+                a.move(to: CGPoint(x: x - head, y: back)); a.addLine(to: CGPoint(x: x, y: tip)); a.addLine(to: CGPoint(x: x + head, y: back))
+            }
+            ctx.stroke(a, with: .color(Ink.red), style: StrokeStyle(lineWidth: 1.75, lineCap: .square, lineJoin: .miter))
+        }
+        .frame(width: width, height: height)
+        .accessibilityHidden(true)
+    }
+}

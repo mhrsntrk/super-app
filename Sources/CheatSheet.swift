@@ -34,6 +34,23 @@ struct CheatSheetContent: View {
                     .frame(minWidth: compact ? 150 : 214, maxWidth: compact ? .infinity : 214)
                 }
             }
+            if Module.sliders.isOn {
+                VStack(alignment: .leading, spacing: 0) {
+                    heading("Trackpad Sliders: hold \(SliderSettings.key.inline)")
+                    HStack(spacing: 24) {
+                        ForEach(SliderSide.allCases.filter { SliderSettings.action($0) != .off }, id: \.self) { side in
+                            HStack(spacing: 8) {
+                                SliderGlyph(side: side, share: CGFloat(SliderSettings.zone.share), width: 44, height: 30)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("\(side.rawValue) side").font(.system(size: 11)).foregroundStyle(Ink.soft)
+                                    Text(SliderSettings.action(side).rawValue).font(.system(size: 12, weight: .bold)).foregroundStyle(Ink.ink)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.top, 6)
+                }
+            }
             if Module.gestures.isOn {
                 VStack(alignment: .leading, spacing: 0) {
                     heading("Gestures")

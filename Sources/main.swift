@@ -83,6 +83,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 HUD.render("Microphone On", symbol: "mic.fill", tint: nil, detail: "MacBook Pro Microphone",
                            appearance: dark ? .darkAqua : .aqua, to: URL(fileURLWithPath: "\(dir)/hud-on-\(sfx).png"))
                 MonitorPanel.render(to: URL(fileURLWithPath: "\(dir)/monitor-\(sfx).png"), dark: dark)
+                HUD.renderLevel("Brightness", symbol: SliderAction.brightness.symbol, detail: "Built-in Retina Display", level: 0.42,
+                                appearance: dark ? .darkAqua : .aqua, to: URL(fileURLWithPath: "\(dir)/hud-level-\(sfx).png"))
                 HUD.render("Click the Trackpad", symbol: "hand.tap", tint: nil, detail: "It connects to this Mac when you click it",
                            appearance: dark ? .darkAqua : .aqua, to: URL(fileURLWithPath: "\(dir)/hud-desk-\(sfx).png"))
             }
@@ -102,6 +104,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 m.set(false)
                 log("testmic after unmute: muted=\(m.isMuted) wantMuted=\(m.wantMuted) flag=\(defaults.bool(forKey: "Mic.muted"))")
             }
+        }
+        if CommandLine.arguments.contains("--test-sliders") {
+            DispatchQueue.global().async { TrackpadSliders.selfCheck().forEach { print($0) }; exit(0) }
         }
         if CommandLine.arguments.contains("--monitor-dump") {
             // Prints three live samples 2 s apart, for checking against Activity Monitor; then exits.
@@ -164,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             SettingsModel.shared.page = page
             for (suffix, a) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
                 let host = NSHostingView(rootView: SettingsRoot())
-                host.frame = NSRect(x: 0, y: 0, width: 880, height: 620)
+                host.frame = NSRect(x: 0, y: 0, width: 880, height: ProcessInfo.processInfo.environment["RENDER_TALL"] == nil ? 620 : 1200)
                 let w = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
                 w.contentView = host
                 snap(host, "\(page.rawValue.replacingOccurrences(of: " ", with: "-").replacingOccurrences(of: "&", with: "and"))-\(suffix)", a)
@@ -246,6 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        TrackpadSliders.shared.releasePointer()
         Mic.shared.releaseOnQuit()
         Updates.shared.installOnQuitIfReady()
     }
@@ -255,6 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if active(.snapping) { snapper.start() } else { snapper.stop() }
         Clipboard.shared.sync()
         Layouts.shared.sync()
+        TrackpadSliders.shared.prepare()
         ScrollGuard.start()   // idempotent; picks up Accessibility granted after launch
         ShelfStore.shared.relocateIfNeeded()
         // Desk Handoff touches Bluetooth only when on, so users who never turn it on get no prompt.

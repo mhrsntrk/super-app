@@ -221,6 +221,7 @@ struct Recognizer {
 }
 
 private var recognizers: [Int: Recognizer] = [:]
+private var sliders: [Int: SliderTracker] = [:]   // trackpads only
 private let lock = NSLock()
 private var seenDevices = Set<Int>()
 private(set) var touchFrames = 0  // diagnostics: proves callbacks arrive
@@ -230,6 +231,8 @@ private let contactCallback: MTContactCallbackFunction = { device, fingers, n, t
     lock.lock()
     touchFrames &+= 1
     var hit: (Gesture, String, Double)?
+    var slide: SliderTracker.Event?
+    var sliding = false, touch = ""
     if !seenDevices.contains(key) {
         seenDevices.insert(key)
         DispatchQueue.main.async { log("first touch frame from a device") }
@@ -240,7 +243,20 @@ private let contactCallback: MTContactCallbackFunction = { device, fingers, n, t
         // Frames arrive every few ms while touching; the hold lapses shortly after the fingers lift.
         if r.holdsScroll, active(.gestures), !isDryRun { scrollHeldUntil = ProcessInfo.processInfo.systemUptime + 0.12 }
     }
+    if var s = sliders[key], active(.sliders) || s.isSliding {
+        let touches = fingers.map { Array(UnsafeBufferPointer(start: $0, count: Int(n))) } ?? []
+        slide = s.frame(touches, share: SliderSettings.zone.share, keyHeld: { TrackpadSliders.keyHeld }, canStart: TrackpadSliders.canStart)
+        sliders[key] = s
+        sliding = s.isSliding
+        if slide != nil { touch = String(format: "size %.2f, %.0f mm wide trackpad", s.size, s.width) }
+        if sliding {
+            hit = nil   // a palm landing during a slide is not a gesture
+            if !isDryRun { scrollHeldUntil = ProcessInfo.processInfo.systemUptime + 0.12 }
+        }
+    }
     lock.unlock()
+    if sliding { TrackpadSliders.shared.frameArrived() }
+    if let slide { TrackpadSliders.shared.handle(slide, touch: touch) }
     if let (g, d, start) = hit {
         if g == .tpTap || g == .mouseTap {
             // Wait briefly: if a real click lands for this touch, it was a click, not a tap.
@@ -273,6 +289,12 @@ func startDevices() {
         _ = MTDeviceGetFamilyID(dev, &family)
         let info = DeviceInfo(family: family)
         recognizers[Int(bitPattern: dev)] = Recognizer(profile: info.isMouse ? mouseProfile : trackpadProfile)
+        if !info.isMouse {
+            var w: Int32 = 0, h: Int32 = 0
+            _ = MTDeviceGetSensorSurfaceDimensions(dev, &w, &h)
+            // Falls back to a MacBook's size if the driver does not say.
+            sliders[Int(bitPattern: dev)] = SliderTracker(width: w > 0 ? Float(w) / 100 : 125, height: h > 0 ? Float(h) / 100 : 77)
+        }
         deviceInfo.append(info)
         devices.append(dev)
     }
@@ -292,7 +314,7 @@ func stopDevices() {
         MTDeviceStop(dev)
     }
     lock.lock()
-    devices.removeAll(); deviceInfo.removeAll(); recognizers.removeAll(); seenDevices.removeAll()
+    devices.removeAll(); deviceInfo.removeAll(); recognizers.removeAll(); sliders.removeAll(); seenDevices.removeAll()
     lock.unlock()
     deviceList = nil
 }

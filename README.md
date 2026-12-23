@@ -83,12 +83,12 @@ through your own iCloud Drive: the settings file and items you drop on the shelf
 1. Download the DMG from [Releases](https://github.com/mhrsntrk/super-app/releases/latest), open it
    and drag Super App onto Applications.
 2. Launch it. A setup window walks you through four steps: what it covers, the two permissions
-   (Accessibility for gestures, windows, paste-back and selection actions; Screen Recording for
+   (Accessibility for gestures, trackpad sliders, windows, paste-back and selection actions; Screen Recording for
    screenshots, text and QR capture, pin), which features to turn on (it spots BetterTouchTool,
    Rectangle Pro, CleanShot X and Paste if they are running and offers to quit them), and Live or
    Dry Run. Reopen it any time from the menu: **Setup Guide…**
 3. A pixel S badge stays in the menu bar, outlined while in dry run. In dry run, gestures,
-   shortcuts and Desk Handoff's automatic moves are recognised and written to
+   trackpad sliders, shortcuts and Desk Handoff's automatic moves are recognised and written to
    `~/Library/Logs/SuperApp.log` instead of acting.
 4. Keep macOS's own 3-finger gestures off in System Settings › Trackpad, or both fire.
 
@@ -104,6 +104,12 @@ Hold ⌘ on its own for a second at any time to see every active shortcut and ge
 tap is a ⌘-click. On a Magic Mouse, two-finger swipes and a tap do the same. Each output is a
 shortcut you can rebind. Only fingers actually touching the surface count, so a resting thumb does
 not turn a scroll into a swipe.
+
+**Trackpad Sliders.** Hold left ⌥ and slide one finger up or down: the left third of the trackpad sets
+the brightness of the display the pointer is on, the right third sets the volume. The pointer stays
+put, a small card shows the level, and the trackpad ticks at each step. Works on a MacBook's own
+trackpad and a Magic Trackpad. The key, the width and what each side does can be changed. Off by
+default; turn it on in **Settings › Gestures**.
 
 **Windows.** Halves, thirds, almost-maximize, maximize, tidy into a grid and tile the front four,
 all with a 5 pt gap. Press a half shortcut again to go to two thirds, then one third. Move a window
@@ -213,7 +219,8 @@ All of these can be changed in **Settings › Shortcuts**.
   Quick Settings (⌥-click the menu).
 - **Desk Handoff asks for Bluetooth** only when you turn it on. It talks to the devices you pick and
   to nothing else; the devices and the mouse channel stay on each Mac and are not synced.
-- **It is not sandboxed and uses a private framework.** Gestures need `MultitouchSupport`, and global
+- **It is not sandboxed and uses a private framework.** Gestures and sliders need `MultitouchSupport`, brightness
+  needs `DisplayServices`, and global
   shortcuts, event posting and window control need Accessibility. That is why Super App ships as a
   Developer ID signed, hardened-runtime, notarized download and not through the App Store.
 
@@ -245,6 +252,7 @@ The app binary is `Super App.app/Contents/MacOS/SuperApp`.
 | `--dry-run` | Starts in dry run for this launch only. |
 | `--selftest` | Logs window maths, capture rules, transforms, QR decoding and a Keep Awake cycle. |
 | `--test-mic` | Mutes the current microphone for about a second and checks it comes back. |
+| `--test-sliders` | Reads brightness and volume, writes the same values back, prints the result and exits. |
 | `--test-shelf <dir>` | Runs every shelf action in a temporary folder and renders the shelf. |
 | `--render-settings <dir>` | Renders every settings page in light and dark to PNG. |
 | `--render-panels <dir>` | Renders the clipboard picker, QR panel, HUD and System Monitor. |
@@ -276,11 +284,12 @@ Young, and honest about it.
 
 - **Tested in code:** transforms and decoders, clipboard capture rules, image shrinking, settings
   sync merging between two simulated Macs, window maths, the gesture recogniser against synthetic
-  touch frames, every shelf action, mic bookkeeping and layout matching. 55 checks, run in CI.
-- **Built but not yet in daily use:** gestures with real fingers, the Magic Mouse, edge snapping,
+  touch frames, every shelf action, mic bookkeeping and layout matching. 157 checks, run in CI.
+- **Built but not yet in daily use:** gestures with real fingers, trackpad sliders, the Magic Mouse, edge snapping,
   layout restores when docking, the selection bar in every app, and the shelf syncing to a second
   Mac. Expect rough edges there, and please open an issue when you find one.
-- **Fragile by nature:** `MultitouchSupport` is private, so a macOS release can break gestures.
+- **Fragile by nature:** `MultitouchSupport` and `DisplayServices` are private, so a macOS release can break
+  gestures, trackpad sliders or the brightness slider.
 
 Ideas and what is next are in [IDEAS.md](IDEAS.md). Issues and pull requests are welcome; see
 [CONTRIBUTING.md](CONTRIBUTING.md).

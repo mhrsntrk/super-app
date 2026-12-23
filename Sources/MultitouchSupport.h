@@ -26,3 +26,4 @@ void MTUnregisterContactFrameCallback(MTDeviceRef, MTContactCallbackFunction);
 int MTDeviceStart(MTDeviceRef, int);
 int MTDeviceStop(MTDeviceRef);
 int MTDeviceGetFamilyID(MTDeviceRef, int *);
+int MTDeviceGetSensorSurfaceDimensions(MTDeviceRef, int *width, int *height);   // hundredths of a millimetre

@@ -474,12 +474,59 @@ struct GesturesPage: View {
                 ForEach(Gesture.allCases.filter { $0.isMouse == mouse }, id: \.self) { g in
                     GestureRow(gesture: g)
                 }
+                if !mouse { SlidersSection(model: model) }
             }
         }
     }
     private var deviceLine: String {
         let pads = deviceInfo.filter { !$0.isMouse }.count, mice = deviceInfo.filter(\.isMouse).count
         return "From BetterTouchTool. Connected: \(pads) trackpad\(pads == 1 ? "" : "s"), \(mice == 0 ? "no Magic Mouse" : "Magic Mouse"). macOS's own 3-finger gestures must stay off."
+    }
+}
+
+struct SlidersSection: View {
+    @ObservedObject var model: SettingsModel
+    private func bind<T>(_ get: @escaping () -> T, _ set: @escaping (T) -> Void) -> Binding<T> {
+        Binding(get: { _ = model.tick; return get() }, set: { set($0); model.tick += 1 })
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                Text(Module.sliders.rawValue).font(.system(size: 13, weight: .bold)).foregroundStyle(Ink.ink)
+                Spacer()
+                InkToggle(title: Module.sliders.rawValue, isOn: model.module(.sliders))
+            }
+            .padding(.top, 20).padding(.bottom, 6)
+            .overlay(alignment: .bottom) { Rectangle().fill(Ink.ink).frame(height: 1) }
+            Note(text: "Hold \(SliderSettings.key.inline) and slide one finger up or down. The pointer stays where it is. Brightness is for the display the pointer is on.")
+                .padding(.vertical, 10)
+            ForEach(SliderSide.allCases, id: \.self) { side in
+                row {
+                    SliderGlyph(side: side, share: CGFloat(SliderSettings.zone.share))
+                    Text("\(side.rawValue) side").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.ink).accessibilityHidden(true)
+                    Spacer()
+                    picker("\(side.rawValue) side", SliderAction.allCases, bind({ SliderSettings.action(side) }, { SliderSettings.setAction(side, $0) }), width: 230)
+                }
+            }
+            row {
+                Text("Hold").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.ink).accessibilityHidden(true)
+                Spacer()
+                picker("Hold", SliderKey.allCases, bind({ SliderSettings.key }, { SliderSettings.key = $0 }), width: 230)
+            }
+            row {
+                Text("Slider width").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.ink).accessibilityHidden(true)
+                Spacer()
+                picker("Slider width", SliderZone.allCases, bind({ SliderSettings.zone }, { SliderSettings.zone = $0 }), width: 230)
+            }
+        }
+    }
+    private func row<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        HStack(spacing: 14, content: content).frame(height: 52)
+            .overlay(alignment: .bottom) { Rectangle().fill(Ink.rule).frame(height: 1) }
+    }
+    private func picker<T: RawRepresentable & Hashable>(_ title: String, _ all: [T], _ sel: Binding<T>, width: CGFloat) -> some View where T.RawValue == String {
+        Picker(title, selection: sel) { ForEach(all, id: \.self) { Text($0.rawValue).tag($0) } }
+            .pickerStyle(.segmented).labelsHidden().frame(width: width, alignment: .trailing)
     }
 }
 
@@ -671,7 +718,7 @@ struct PermissionsPage: View {
         let _ = model.tick
         VStack(alignment: .leading, spacing: 0) {
             PageHeader(title: "Permissions", subtitle: "What macOS has to allow, and which features need it.")
-            row("Accessibility", "Gestures, window shortcuts, snapping, layouts, paste-back, cheat sheet.", AXIsProcessTrusted(),
+            row("Accessibility", "Gestures, trackpad sliders, window shortcuts, snapping, layouts, paste-back, cheat sheet.", AXIsProcessTrusted(),
                 "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
             row("Screen Recording", "Screenshots, copy text from screen, scan QR codes.", CGPreflightScreenCaptureAccess(),
                 "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
@@ -787,7 +834,7 @@ struct SyncPage: View {
             }
             .padding(.vertical, 12)
             SectionTitle(text: "What syncs")
-            Note(text: "Feature switches, every shortcut and gesture binding, cheat sheet timing, colour format, Keep Awake display option, selection bar trigger. The drag shelf's items sync too when it is kept in iCloud Drive (only what you drop there).").padding(.top, 8)
+            Note(text: "Feature switches, every shortcut and gesture binding, trackpad sliders, cheat sheet timing, colour format, Keep Awake display option, selection bar trigger. The drag shelf's items sync too when it is kept in iCloud Drive (only what you drop there).").padding(.top, 8)
             SectionTitle(text: "What stays on this Mac")
             Note(text: "Clipboard history and pins, originals of shrunk images, display layouts, dry run and pause, permissions, logs.").padding(.top, 8)
         }

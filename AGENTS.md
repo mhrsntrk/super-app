@@ -30,7 +30,7 @@ counts and sizes. History is encrypted at rest (`Vault.swift`); keep it that way
 (`NSPasteboard(name:)`), temporary folders, `ShelfStore(testDir:)` and pure functions. Add a test for
 every bug fix, starting with the input that triggered it.
 
-**Dry run means no side effects for automatic behaviour.** Gestures, window moves, snapping, layout
+**Dry run means no side effects for automatic behaviour.** Gestures, trackpad sliders, window moves, snapping, layout
 restores, screenshots, the clipboard's automatic ⌘V and automatic image shrinking log instead of
 acting. Explicit user actions (mic, Keep Awake, picker, shelf, selection bar) always run. The
 README states this split; keep them in sync.

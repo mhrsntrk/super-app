@@ -34,6 +34,7 @@ enum TestRunner {
         updater()
         windowsMath()
         gestureRecognizer()
+        trackpadSliders()
         await shelfActions()
         extraTests()
         monitorTests()
@@ -354,6 +355,54 @@ enum TestRunner {
         var none: [MTFinger] = []
         _ = none.withUnsafeMutableBufferPointer { lifted.frame($0.baseAddress, count: 0, time: 1.1) }
         check("lifting releases the hold", !lifted.holdsScroll)
+    }
+
+    // MARK: Trackpad sliders (synthetic touch frames)
+
+    static func trackpadSliders() {
+        section("Trackpad sliders")
+        typealias E = SliderTracker.Event
+        func finger(_ x: Float, _ y: Float, id: Int32 = 1, state: Int32 = 4) -> MTFinger {
+            var f = MTFinger(); f.normalized.pos.x = x; f.normalized.pos.y = y; f.identifier = id; f.state = state; return f
+        }
+        // Key held from frame `from` up to `until`; the surface is a MacBook's.
+        func run(_ frames: [[MTFinger]], share: Float = 1.0 / 3, from: Int = 0, until: Int = .max, canStart: Bool = true) -> [E] {
+            var t = SliderTracker(width: 125, height: 77), out: [E] = []
+            for (i, f) in frames.enumerated() {
+                let held = i >= from && i < until
+                if let e = t.frame(f, share: share, keyHeld: { held }, canStart: { _ in held && canStart }) { out.append(e) }
+            }
+            return out
+        }
+        func up(_ x: Float, n: Int = 20) -> [[MTFinger]] { (0..<n).map { [finger(x, 0.3 + Float($0) * 0.02)] } }
+        func travel(_ es: [E]) -> Float { es.reduce(0) { if case .moved(let d) = $1 { return $0 + d }; return $0 } }
+
+        let left = run(up(0.1) + [[]])
+        check("slide up on the left starts the left slider", left.first == .began(.left) && left.last == .ended("lifted"))
+        check("up is more, and travel is in millimetres", travel(left) > 20 && travel(left) < 30, "\(travel(left))")
+        check("slide down on the right is less", { let e = run(up(0.9).reversed() + [[]]); return e.first == .began(.right) && travel(e) < 0 }())
+        check("the zone is a third of the width", run(up(0.32)).first == .began(.left) && run(up(0.5) + [[]]).isEmpty)
+        check("halves leave no gap", run(up(0.45), share: 0.5).first == .began(.left) && run(up(0.55), share: 0.5).first == .began(.right))
+        check("nothing happens without the key", run(up(0.1) + [[]], from: .max).isEmpty)
+        check("a pointer move already under way is not taken over", run(up(0.1) + [[]], from: 10).isEmpty)
+        check("releasing the key ends the slide at once", { let e = run(up(0.1) + [[]], until: 10); return e.last == .ended("key released") }())
+        check("a tap or resting finger is left alone", run(Array(repeating: [finger(0.1, 0.5)], count: 30) + [[]]).isEmpty)
+        let across = (0..<20).map { [finger(0.05 + Float($0) * 0.02, 0.5)] }
+        check("moving sideways is ignored", run(across + [[]]) == [.rejected(.left, "sideways")])
+        check("starting in the middle and drifting to a side is ignored", run((0..<20).map { [finger(0.5 + Float($0) * 0.02, 0.3 + Float($0) * 0.03)] } + [[]]).isEmpty)
+        let two = (0..<20).map { [finger(0.1, 0.3 + Float($0) * 0.02), finger(0.2, 0.3 + Float($0) * 0.02, id: 2)] }
+        check("two-finger scroll stays macOS's", run(two + [[]]).isEmpty)
+        check("a hovering thumb does not block a slide", run(up(0.1).map { $0 + [finger(0.5, 0.1, id: 2, state: 1)] }).first == .began(.left))
+        let palm = up(0.1).enumerated().map { i, f in i > 8 ? [finger(0.6, 0.1, id: 2)] + f : f }
+        check("a palm landing during a slide does not disturb it", abs(travel(run(palm + [[]])) - travel(left)) < 0.01)
+        check("⌥-drag or another modifier is not a slide", run(up(0.1) + [[]], canStart: false).allSatisfy { if case .rejected = $0 { return true }; return false })
+
+        check("typing just before a slide blocks it", TrackpadSliders.typing(since: 0.2) && !TrackpadSliders.typing(since: 2))
+        check("level stops at both ends", SliderMath.level(0.9, movedBy: 60) == 1 && SliderMath.level(0.1, movedBy: -60) == 0)
+        check("a full slide fits a MacBook trackpad", SliderMath.fullTravel + SliderTracker.startTravel < 77)
+        check("sliders are off until turned on", !Module.sliders.defaultOn)
+        check("slider settings sync", SettingsSync.shared.isSynced("Sliders.key") && SettingsSync.shared.isSynced("Module.Trackpad Sliders"))
+        check("slider symbols exist", SliderAction.allCases.allSatisfy { NSImage(systemSymbolName: $0.symbol, accessibilityDescription: nil) != nil })
     }
 
     // MARK: Shelf (temp folder)
