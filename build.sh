@@ -10,13 +10,21 @@ cd "${0:A:h}"
 SIGN_ID="${SIGN_ID:--}"
 APP="build/Super App.app"
 
+# Without -target, swiftc uses the building Mac's own macOS version as the minimum.
+MIN_OS=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" Info.plist)
+
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Info.plist "$APP/Contents/"
 cp Resources/AppIcon.icns Resources/MenuIcon*.png "$APP/Contents/Resources/"
-swiftc -O \
+swiftc -O -target "arm64-apple-macosx$MIN_OS" \
   -import-objc-header Sources/MultitouchSupport.h \
   -F /System/Library/PrivateFrameworks -framework MultitouchSupport \
   Sources/*.swift -o "$APP/Contents/MacOS/SuperApp"
+BUILT_OS=$(xcrun vtool -show-build "$APP/Contents/MacOS/SuperApp" | awk '$1 == "minos" { print $2 }')
+if [[ "$BUILT_OS" != "$MIN_OS" ]]; then
+  echo "error: binary requires macOS '$BUILT_OS', Info.plist says '$MIN_OS'" >&2
+  exit 1
+fi
 codesign --force --options runtime --sign "$SIGN_ID" "$APP"
 
 if [[ "${1:-}" == "install" ]]; then

@@ -49,6 +49,9 @@ obvious in a picture.
 
 ## Traps this repository has already hit
 
+- **`swiftc` without `-target` requires the building Mac's own macOS.** 3.1 shipped needing macOS 27.3
+  while `Info.plist` said 14.0. `build.sh` takes the target from `LSMinimumSystemVersion` and fails if
+  the binary disagrees; notarization and Gatekeeper do not catch this.
 - **Older Swift on CI** (macos-15 runner) gives "unable to type-check this expression in reasonable
   time" on long literal expressions that compile fine locally. Split them.
 - **`QuickLookThumbnailing` does not build with plain `swiftc`** against the current SDK (its module
