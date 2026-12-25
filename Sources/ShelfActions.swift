@@ -70,7 +70,14 @@ enum ShelfAction {
     private static func exportVideo(_ src: URL, to dst: URL) async -> Bool {
         let asset = AVURLAsset(url: src)
         guard let s = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHEVC1920x1080) else { return false }
-        do { try await s.export(to: dst, as: .mp4); return true } catch { log("shelf: video export failed"); return false }
+        if #available(macOS 15, *) {
+            do { try await s.export(to: dst, as: .mp4); return true } catch { log("shelf: video export failed"); return false }
+        }
+        s.outputURL = dst
+        s.outputFileType = .mp4
+        await s.export()
+        if s.status != .completed { log("shelf: video export failed") }
+        return s.status == .completed
     }
 
     // MARK: Convert
