@@ -60,6 +60,9 @@ obvious in a picture.
   shrinks them; measure with the self-test before changing encoders.
 - **`MultitouchSupport` finger states:** only 3 (making touch) and 4 (touching) are fingers on the
   surface. Counting all contacts turned scrolls with a resting thumb into ⌘W.
+- **Touch frames reach every logged-in account.** With fast user switching, a second Super App off screen
+  also saw the trackpad, and gestures broke in the account on screen. `startDevices()` and `perform()`
+  check `sessionOnScreen`; keep the check there, because wake and device rescans run off screen too.
 - **Changing the bundle id or signing identity resets Accessibility** and other privacy grants.
   Settings migrate (`migrateDefaultsFromOldBundleID`); grants do not.
 - **The source folder may be synced without `.git`** (for example by Syncthing). On a second Mac,

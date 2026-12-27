@@ -33,6 +33,7 @@ enum TestRunner {
         menuHotkeys()
         updater()
         windowsMath()
+        loginSession()
         gestureRecognizer()
         trackpadSliders()
         await shelfActions()
@@ -290,6 +291,17 @@ enum TestRunner {
         check("halves meet with one gap between", abs((right.minX - left.maxX) - windowGap) < 0.01)
         check("almost maximize is centred", abs(target(.almostMaximize, area: area).midX - area.midX) < 0.01)
         check("cycle: half → two thirds → third", nextCycle(after: .leftHalf) == .leftTwoThirds && nextCycle(after: .leftTwoThirds) == .leftThird)
+    }
+
+    // MARK: Login session (fast user switching)
+
+    static func loginSession() {
+        section("Login session")
+        let key = kCGSessionOnConsoleKey as String
+        check("the account on screen listens to the trackpad", isOnScreen([key: true]))
+        check("an account switched away does not", !isOnScreen([key: false]))
+        check("a session without the key does not", !isOnScreen(["kCGSSessionUserIDKey": 501]))
+        check("no window session does not", !isOnScreen(nil))
     }
 
     // MARK: Gestures (synthetic touch frames)

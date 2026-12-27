@@ -104,10 +104,21 @@ let mouseProfile = Profile(fingers: 2, swipeX: nil, swipeY: 0.18, tapMaxMove: 0.
 /// Magic Mouse family IDs; everything else is treated as a trackpad.
 let mouseFamilies: Set<Int32> = [112, 113, 114]
 
+// MARK: - Login session
+
+/// With fast user switching, every logged-in account can run its own Super App, and touch frames reach
+/// the ones off screen too. Only the account on screen may listen, or each gesture is handled twice.
+/// A session that is switched away can lack the key altogether, so anything but true means off screen.
+func isOnScreen(_ session: [String: Any]?) -> Bool { session?[kCGSessionOnConsoleKey as String] as? Bool ?? false }
+
+/// Read live, not cached: wake and device rescans also run in accounts that are off screen.
+var sessionOnScreen: Bool { isOnScreen(CGSessionCopyCurrentDictionary() as? [String: Any]) }
+
 // MARK: - Output
 
 func perform(_ gesture: Gesture, detail: String) {
     guard active(.gestures), let out = gestureOutput(gesture) else { return }
+    guard sessionOnScreen else { return log("gesture ignored: another account is on screen") }
     log("\(isDryRun ? "[dry] " : "")\(gesture.rawValue) -> \(out.label) \(detail)")
     if isDryRun { return }
     guard AXIsProcessTrusted() else { return log("skipped: Accessibility not granted") }
@@ -279,6 +290,7 @@ private var deviceList: CFMutableArray?
 
 func startDevices() {
     stopDevices()
+    guard sessionOnScreen else { return log("devices: not listening, another account is on screen") }
     guard let list = MTDeviceCreateList()?.takeRetainedValue() else { return }
     deviceList = list
     lock.lock()
@@ -347,6 +359,17 @@ func watchDevices() {
     }
     NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
                                                       object: nil, queue: .main) { _ in scheduleRestart("wake") }
+    let ws = NSWorkspace.shared.notificationCenter
+    ws.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) { _ in
+        restartWork?.cancel()
+        stopDevices()
+        TrackpadSliders.shared.releasePointer()
+        log("devices: stopped, switched to another account")
+    }
+    ws.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main) { _ in
+        startDevices()
+        scheduleRestart("account back on screen")   // again once the switch has settled
+    }
     // Event timestamps are uptime-based, like the session start, and don't depend on how busy main is.
     NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { e in
         lastButtonPress = e.timestamp
@@ -376,7 +399,7 @@ enum ScrollGuard {
     private static var lastDropped = 0.0
 
     static func start() {
-        guard tap == nil, AXIsProcessTrusted() else { return }
+        guard tap == nil, AXIsProcessTrusted(), sessionOnScreen else { return }
         let mask = CGEventMask(1 << CGEventType.scrollWheel.rawValue)
         guard let t = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
                                         eventsOfInterest: mask, callback: { _, type, event, _ in
