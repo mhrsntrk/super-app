@@ -673,7 +673,7 @@ struct UtilitiesPage: View {
         VStack(alignment: .leading, spacing: 0) {
             PageHeader(title: "Utilities", subtitle: "Microphone, system monitor, Keep Awake and the colour picker.")
             BindingsBlock(modules: [(.mic, "Mutes every app. Input: \(Mic.shared.deviceDescription)."),
-                                    (.monitor, "CPU, GPU, memory and network, with the busiest processes and power controls.")],
+                                    (.monitor, "CPU, GPU, memory, network and disk, with the busiest processes and power controls.")],
                           showDiagram: false, model: model)
             SectionTitle(text: "Keep Awake")
             HStack {
@@ -706,6 +706,38 @@ struct UtilitiesPage: View {
                 Button("Pick Colour") { ColorPicker.shared.pick() }
             }
             .padding(.vertical, 10)
+            SectionTitle(text: "Menu bar")
+            PillSettings(model: model)
+        }
+    }
+}
+
+struct PillSettings: View {
+    @ObservedObject var model: SettingsModel
+    var body: some View {
+        let _ = model.tick
+        FeatureRow(module: .pill, detail: "macOS 27.3 counts the apps that can control this Mac in a pill below the menu bar. This hides it for all of them, including apps you add later. Their access stays the same; review it in System Settings, Privacy & Security.", model: model)
+            .disabled(!OverridePill.supported)
+        if !OverridePill.supported {
+            Note(text: "Needs macOS 27.3 or later.").padding(.top, 8)
+        } else if Module.pill.isOn {
+            HStack(alignment: .center, spacing: 12) {
+                Note(text: line)
+                Spacer(minLength: 12)
+                if OverridePill.shared.status == .needsAccess { Button("Allow Access…") { OverridePill.shared.requestAccess() } }
+            }
+            .padding(.top, 10)
+        }
+    }
+
+    private var line: String {
+        if isDryRun { return "Dry Run is on, so nothing is hidden." }
+        switch OverridePill.shared.status {
+        case .off: return "Paused."
+        case .working: return "Checking…"
+        case .needsAccess: return "macOS protects the settings file this changes. Allow Super App to edit that one file."
+        case .unreadable: return "The macOS settings file could not be read, so nothing was changed."
+        case .saved(let n): return "Hidden for \(n) \(n == 1 ? "app" : "apps"). macOS may show a small icon in the menu bar instead."
         }
     }
 }

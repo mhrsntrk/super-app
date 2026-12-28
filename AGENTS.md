@@ -31,7 +31,7 @@ counts and sizes. History is encrypted at rest (`Vault.swift`); keep it that way
 every bug fix, starting with the input that triggered it.
 
 **Dry run means no side effects for automatic behaviour.** Gestures, trackpad sliders, window moves, snapping, layout
-restores, screenshots, the clipboard's automatic ⌘V and automatic image shrinking log instead of
+restores, hiding the Protection Override pill, screenshots, the clipboard's automatic ⌘V and automatic image shrinking log instead of
 acting. Explicit user actions (mic, Keep Awake, picker, shelf, selection bar) always run. The
 README states this split; keep them in sync.
 
