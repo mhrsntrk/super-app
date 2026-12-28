@@ -802,7 +802,9 @@ struct UpdatesPage: View {
                 switch u.state {
                 case .ready(let v): Button("Install \(v) and Relaunch") { u.installAndRelaunch() }.keyboardShortcut(.defaultAction)
                 case .downloading: ProgressView().controlSize(.small)
-                case .failed: Button("Download from GitHub") { if let a = u.available { NSWorkspace.shared.open(a.dmg ?? a.page) } }
+                case .failed:
+                    Button("Try Again") { u.check(userInitiated: true) }
+                    Button("Download from GitHub") { if let a = u.available { NSWorkspace.shared.open(a.dmg ?? a.page) } }
                 case .idle: Button("Check Now") { u.check(userInitiated: true) }
                 }
             }
@@ -813,7 +815,7 @@ struct UpdatesPage: View {
             switchRow("Install when Super App quits", "A downloaded update goes in the next time you quit, instead of waiting for you to choose Install.",
                       Binding(get: { _ = model.tick; return u.installOnQuit }, set: { u.installOnQuit = $0; model.tick += 1 }))
             SectionTitle(text: "What is checked")
-            Note(text: "An update is installed only if it is signed by the same Developer ID team as this copy, the signature is valid and Gatekeeper accepts it. Anything else is discarded and you get a download link instead. Permissions carry over.")
+            Note(text: "An update is installed only if it is signed by the same Developer ID team as this copy, the signature is valid and Gatekeeper accepts it. Anything else is discarded and you get a download link instead. Permissions carry over. If another account on this Mac installed Super App, macOS asks for an administrator password once.")
                 .padding(.top, 8)
             HStack {
                 Button("Release Notes") { NSWorkspace.shared.open(URL(string: "https://github.com/\(Updates.repo)/releases")!) }

@@ -324,7 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch Updates.shared.state {
         case .ready(let v): menu.addItem(action("Install Super App \(v) and Relaunch", #selector(installUpdate), symbol: "arrow.down.circle.fill"))
         case .downloading(let v): let d = info("Downloading Super App \(v)…", symbol: "arrow.down.circle"); menu.addItem(d)
-        case .failed(let v): menu.addItem(action("Download Super App \(v)…", #selector(downloadUpdate), symbol: "arrow.down.circle"))
+        case .failed(let v): menu.addItem(action("Update to Super App \(v)…", #selector(downloadUpdate), symbol: "arrow.down.circle"))
         case .idle: break
         }
         if !CrashReports.unseen().isEmpty {
@@ -503,7 +503,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func toggleShelf() { ShelfPanel.shared.toggle() }
     @objc func checkUpdates() { Updates.shared.check(userInitiated: true) }
     @objc func toggleUpdates() { Updates.shared.enabled.toggle() }
-    @objc func downloadUpdate() { if let a = Updates.shared.available { NSWorkspace.shared.open(a.dmg ?? a.page) } }
+    /// Tries the in-place way again; only if that fails does it offer the browser download.
+    @objc func downloadUpdate() { Updates.shared.check(userInitiated: true) }
     @objc func installUpdate() { Updates.shared.installAndRelaunch() }
     @objc func showCrash() { CrashReports.showLatest() }
     @objc func openSettings() { SettingsWindow.shared.show() }

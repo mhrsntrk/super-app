@@ -78,6 +78,28 @@ enum TestRunner {
         check("update swap leaves no backup behind", !fm.fileExists(atPath: dest.path + ".updating"))
         swap(root.appendingPathComponent("missing/Super App.app").path)
         check("a failed update keeps the installed app", (try? String(contentsOf: dest.appendingPathComponent("v"), encoding: .utf8)) == "new")
+        // The administrator version checks its own copy, so an unsigned app never replaces the installed one.
+        let fake = root.appendingPathComponent("Fake/Super App.app")
+        try? fm.createDirectory(at: fake, withIntermediateDirectories: true)
+        let admin = Process(); admin.executableURL = URL(fileURLWithPath: "/bin/sh")
+        admin.arguments = ["-c", Updates.adminScript, fake.path, dest.path, "H5CZC3MTXP"]
+        admin.standardError = FileHandle.nullDevice
+        try? admin.run(); admin.waitUntilExit()
+        check("administrator swap refuses an app from another signer", admin.terminationStatus == 2
+              && (try? String(contentsOf: dest.appendingPathComponent("v"), encoding: .utf8)) == "new"
+              && (try? fm.contentsOfDirectory(atPath: dest.deletingLastPathComponent().path)) == ["Super App.app"])
+        // Group write is added only where admins can already replace the app.
+        func shared(_ mode: String, _ group: String) -> Bool {
+            let dir = root.appendingPathComponent("share-\(group)-\(mode)"), app = dir.appendingPathComponent("A.app")
+            try? fm.createDirectory(at: app, withIntermediateDirectories: true)
+            let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = ["-c", "dest=\"$0\"; chmod 755 \"$dest\"; chgrp \(group) \"$1\"; chmod \(mode) \"$1\"\n" + Updates.shareWithAdmins, app.path, dir.path]
+            try? p.run(); p.waitUntilExit()
+            let m = (try? fm.attributesOfItem(atPath: app.path))?[.posixPermissions] as? Int ?? 0
+            return m & 0o020 != 0
+        }
+        check("app stays closed to the group outside admin folders", !shared("755", "admin") && !shared("775", "staff"))
+        if getgrouplistContainsAdmin() { check("admins share the app in an admin folder", shared("775", "admin")) }
         check("a missing app is refused", !Updates.isTrusted(URL(fileURLWithPath: "/nonexistent/X.app"), team: "H5CZC3MTXP"))
     }
 
@@ -615,4 +637,11 @@ enum TestRunner {
         check("layout key includes display arrangement", Layouts.key(for: [("LG", CGRect(x: 0, y: 0, width: 2560, height: 1440)), ("Built-in", CGRect(x: 2560, y: 0, width: 1512, height: 982))])
               != Layouts.key(for: [("LG", CGRect(x: 0, y: 0, width: 2560, height: 1440)), ("Built-in", CGRect(x: -1512, y: 0, width: 1512, height: 982))]))
     }
+}
+
+/// chgrp to admin works only for admins, so the test that needs it is skipped for other accounts.
+private func getgrouplistContainsAdmin() -> Bool {
+    var groups = [gid_t](repeating: 0, count: 64)
+    let n = getgroups(64, &groups)
+    return n > 0 && groups.prefix(Int(n)).contains(80)
 }
