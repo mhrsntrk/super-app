@@ -295,7 +295,7 @@ Young, and honest about it.
 
 - **Tested in code:** transforms and decoders, clipboard capture rules, image shrinking, settings
   sync merging between two simulated Macs, window maths, the gesture recogniser against synthetic
-  touch frames, every shelf action, mic bookkeeping and layout matching. 179 checks, run in CI.
+  touch frames, every shelf action, mic bookkeeping and layout matching. 182 checks, run in CI.
 - **Built but not yet in daily use:** gestures with real fingers, trackpad sliders, the Magic Mouse, edge snapping,
   layout restores when docking, the selection bar in every app, and the shelf syncing to a second
   Mac. Expect rough edges there, and please open an issue when you find one.

@@ -213,11 +213,39 @@ final class Updates {
     rm -rf "$old"
     if [ -d "$new" ] && mv "$dest" "$old" && /usr/bin/ditto "$new" "$dest"; then
       rm -rf "$old"; rm -rf "$(dirname "$new")"
+      \(shareWithAdmins)
     else
       [ -d "$old" ] && { rm -rf "$dest"; mv "$old" "$dest"; }
     fi
     [ "$relaunch" = 1 ] && /usr/bin/open "$dest"
     exit 0
+    """
+
+    /// The same swap as root, for an app another account installed. $0 = staged app, $1 = installed app, $2 = team.
+    /// This user's processes can write to the staging folder, so the copy is made in a folder only root can
+    /// enter, stripped of ACLs and loose modes, and its signature checked there, before it replaces anything.
+    static let adminScript = """
+    new="$0"; dest="$1"; team="$2"; old="$dest.updating"
+    umask 077
+    work="$(/usr/bin/mktemp -d "$(dirname "$dest")/.superapp-update.XXXXXX")" || exit 1
+    trap 'rm -rf "$work"' EXIT
+    tmp="$work/app"
+    /usr/bin/ditto --noacl "$new" "$tmp" || exit 1
+    if [ "$(id -u)" = 0 ]; then /usr/sbin/chown -R root:admin "$tmp" || exit 1; fi
+    /bin/chmod -R -N "$tmp" && /bin/chmod -R u=rwX,go=rX "$tmp" && /bin/chmod -R u-s,g-s,o-t "$tmp" || exit 1
+    /usr/bin/codesign --verify --deep --strict -R "=anchor apple generic and certificate leaf[subject.OU] = \\"$team\\"" "$tmp" || exit 2
+    rm -rf "$old"
+    mv "$dest" "$old" || exit 3
+    mv "$tmp" "$dest" || { mv "$old" "$dest"; exit 4; }
+    \(shareWithAdmins)
+    rm -rf "$old"
+    exit 0
+    """
+
+    /// Lets every admin account install the next update, not just this one. Only in a folder where admins
+    /// can already replace the app (/Applications), so it gives nobody new power over it.
+    static let shareWithAdmins = """
+    case "$(/usr/bin/stat -f '%Sg %Sp' "$(dirname "$dest")")" in "admin d"????w*) chgrp -R admin "$dest" 2>/dev/null && chmod -R g+w "$dest";; esac
     """
 
     var isReady: Bool { if case .ready = state { return staged != nil } else { return false } }
@@ -232,8 +260,8 @@ final class Updates {
         let dest = Bundle.main.bundleURL
         guard FileManager.default.isWritableFile(atPath: dest.deletingLastPathComponent().path),
               FileManager.default.isWritableFile(atPath: dest.path) else {
-            log("updates: \(dest.deletingLastPathComponent().path) not writable")
-            if !quitting { NSWorkspace.shared.open(available?.dmg ?? available?.page ?? dest) }
+            log("updates: the app belongs to another account, \(quitting ? "left for later" : "asking for an administrator")")
+            if !quitting { installAsAdmin(app, over: dest) }
             return
         }
         installing = true
@@ -243,6 +271,39 @@ final class Updates {
         p.arguments = ["-c", Self.installScript, "\(ProcessInfo.processInfo.processIdentifier)", app.path, dest.path, relaunch ? "1" : "0"]
         do { try p.run() } catch { installing = false; return log("updates: could not start installer") }
         if !quitting { NSApp.terminate(nil) }
+    }
+
+    /// Swaps the app through macOS's own password prompt while this copy still runs, then relaunches.
+    /// Cancelled or failed: nothing changed, and the update stays ready in the menu.
+    private func installAsAdmin(_ app: URL, over dest: URL) {
+        guard let team = Self.teamID(of: Bundle.main.bundleURL) else { return }
+        installing = true
+        bringAppToFront()
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p.arguments = ["-e", "on run argv",
+                       "-e", "set c to \"/bin/sh -c\"",
+                       "-e", "repeat with a in argv", "-e", "set c to c & \" \" & quoted form of (a as text)", "-e", "end repeat",
+                       "-e", "do shell script c with prompt \"Super App was installed by another account on this Mac. Enter an administrator password to update it.\" with administrator privileges",
+                       "-e", "end run", Self.adminScript, app.path, dest.path, team]
+        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        p.terminationHandler = { [weak self] p in
+            DispatchQueue.main.async {
+                guard p.terminationStatus == 0 else {
+                    self?.installing = false
+                    log("updates: administrator install cancelled or failed")
+                    return HUD.show("Update Not Installed", symbol: "xmark.circle", detail: "Try again from the menu")
+                }
+                log("updates: installed as administrator, relaunching")
+                let open = Process()
+                open.executableURL = URL(fileURLWithPath: "/bin/sh")
+                open.arguments = ["-c", "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$1\"",
+                                  "\(ProcessInfo.processInfo.processIdentifier)", dest.path]
+                try? open.run()
+                NSApp.terminate(nil)
+            }
+        }
+        do { try p.run() } catch { installing = false; log("updates: could not ask for an administrator") }
     }
 }
 
