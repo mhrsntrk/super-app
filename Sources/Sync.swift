@@ -60,8 +60,15 @@ final class SettingsSync {
     private let io = DispatchQueue(label: "superapp.sync", qos: .utility)
     let device = Host.current().localizedName ?? "This Mac"
 
+    /// Never shared: hiding macOS's Protection Override pill hides a security signal, so it is chosen on each Mac.
+    static let perMac: Set<String> = ["Module.\(Module.pill.rawValue)"]
+
+    /// What the iCloud file may change here: only settings this app shares, whatever else the file holds.
+    func accepted(_ changes: [String: String?]) -> [String: String?] { changes.filter { isSynced($0.key) } }
+
     func isSynced(_ key: String) -> Bool {
-        key.hasPrefix("Module.") || key.hasPrefix("Hotkey.") || key.hasPrefix("Gesture.") || key.hasPrefix("CheatSheet.") || key.hasPrefix("Sliders.") ||
+        if Self.perMac.contains(key) { return false }
+        return key.hasPrefix("Module.") || key.hasPrefix("Hotkey.") || key.hasPrefix("Gesture.") || key.hasPrefix("CheatSheet.") || key.hasPrefix("Sliders.") ||
             ["Color.format", "KeepAwake.display", "Layouts.autoRemember", "Selection.trigger", "Shelf.iCloud", "Updates.check", "Updates.installOnQuit"].contains(key)
     }
 
@@ -216,7 +223,8 @@ final class SettingsSync {
             }
             let result = Self.merge(local: local, remote: remote)
             DispatchQueue.main.async {
-                if !result.applyLocally.isEmpty { self.apply(result.applyLocally, from: remoteDevice ?? "another Mac") }
+                let changes = self.accepted(result.applyLocally)
+                if !changes.isEmpty { self.apply(changes, from: remoteDevice ?? "another Mac") }
                 self.lastError = nil
                 if result.needsPush { self.write(result.merged) }
                 else if exists { self.lastSynced = Date(); if let r = remoteDevice { self.lastSource = r } }

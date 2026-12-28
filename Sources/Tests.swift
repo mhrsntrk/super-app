@@ -578,6 +578,10 @@ enum TestRunner {
     static func pillTests() {
         section("Protection Override pill")
         check("off until turned on", !Module.pill.defaultOn)
+        let pillKey = "Module.\(Module.pill.rawValue)"
+        check("chosen on each Mac, never synced", !SettingsSync.shared.isSynced(pillKey))
+        let fromFile = SettingsSync.shared.accepted([pillKey: "bool:1", "Pill.added": "str:x", "DryRun": "bool:0", "Module.Gestures": "bool:0"])
+        check("the iCloud file cannot change settings that are not shared", Set(fromFile.keys) == ["Module.Gestures"])
         check("identity keys become list entries", PillList.clientID("bundle:com.a.b") == "com.a.b"
               && PillList.clientID("path:/usr/local/bin/x") == "/usr/local/bin/x" && PillList.clientID("com.a.b") == "com.a.b")
         let entries: [[String: Any]] = [["client": ["identityKey": "bundle:com.a"]], ["client": ["displayName": "no key"]], ["client": ["identityKey": "path:/bin/b"]]]

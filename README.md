@@ -167,7 +167,8 @@ all of them, and for apps you add later. It is there to tell you which apps can 
 check that list in System Settings now and then; hiding the pill changes nobody's access. macOS may show
 a small icon in the menu bar instead, which this does not remove. It needs your permission for one
 settings file, asked for in **Settings › Utilities**. Turning it off brings the pill back for the apps
-Super App hid, so do that before you delete the app. Off by default. How the setting works was worked out by
+Super App hid, so do that before you delete the app. Off by default, and turned on per Mac: this switch does
+not sync. How the setting works was worked out by
 [Disbar](https://github.com/stuible/disbar) and [NoLive](https://github.com/syscl/NoLive).
 
 **Desk Handoff.** For two Macs on one desk monitor behind a USB-C switch. When the monitor's USB
@@ -294,7 +295,7 @@ Young, and honest about it.
 
 - **Tested in code:** transforms and decoders, clipboard capture rules, image shrinking, settings
   sync merging between two simulated Macs, window maths, the gesture recogniser against synthetic
-  touch frames, every shelf action, mic bookkeeping and layout matching. 177 checks, run in CI.
+  touch frames, every shelf action, mic bookkeeping and layout matching. 179 checks, run in CI.
 - **Built but not yet in daily use:** gestures with real fingers, trackpad sliders, the Magic Mouse, edge snapping,
   layout restores when docking, the selection bar in every app, and the shelf syncing to a second
   Mac. Expect rough edges there, and please open an issue when you find one.
