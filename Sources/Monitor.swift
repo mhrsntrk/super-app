@@ -1,4 +1,4 @@
-// System Monitor: CPU, GPU, memory and network, read from Mach, sysctl and IOKit (no root, no
+// System Monitor: CPU, GPU, memory, network and disk, read from Mach, sysctl and IOKit (no root, no
 // helper). The sampler runs on its own queue every 2 s while the feature is on, so the graphs
 // already hold the last few minutes when the window opens. The process list (`ps`, which is setuid
 // and so sees every user's processes) runs only while the window is visible.
@@ -51,6 +51,26 @@ struct NetStats: Equatable {
     var wifi: String?            // "-52 dBm · 866 Mbps · ch 149"
 }
 
+/// Space on the startup disk, counted like Finder: purgeable space is available space.
+struct DiskSpace: Equatable {
+    var name = ""
+    var total: UInt64 = 0
+    var free: UInt64 = 0         // empty right now
+    var available: UInt64 = 0    // free plus what macOS clears when something needs the room
+    var used: UInt64 { total > available ? total - available : 0 }
+    var purgeable: UInt64 { available > free ? available - free : 0 }
+    var usedFraction: Double { total == 0 ? 0 : Double(used) / Double(total) }
+    /// Below a tenth and 20 GB: macOS updates and swap start to run out of room.
+    var isLow: Bool { total > 0 && available < 20_000_000_000 && available < total / 10 }
+}
+
+struct DiskIO: Equatable {
+    var read: Double = 0         // bytes per second, all physical drives
+    var write: Double = 0
+    var totalRead: UInt64 = 0    // since boot
+    var totalWritten: UInt64 = 0
+}
+
 struct MonitorSample {
     var cores: [Double] = []     // busy fraction per logical core
     var user: Double = 0
@@ -62,6 +82,8 @@ struct MonitorSample {
     var swapUsed: UInt64 = 0
     var gpu: GPUStats?
     var net = NetStats()
+    var disk = DiskSpace()
+    var io = DiskIO()
     var thermal = ProcessInfo.ThermalState.nominal
 }
 
@@ -121,6 +143,18 @@ enum MonitorMath {
         return String(format: "%.1f GB", d / 1024 / 1024 / 1024)
     }
 
+    /// "446 GB", decimal units like Finder.
+    static func diskText(_ b: UInt64) -> String {
+        let d = Double(b)
+        if d < 999_500_000 { return "\(Int((d / 1e6).rounded())) MB" }
+        if d < 99_950_000_000 { return String(format: "%.1f GB", d / 1e9) }
+        if d < 999_500_000_000 { return "\(Int((d / 1e9).rounded())) GB" }
+        return String(format: "%.2f TB", d / 1e12)
+    }
+
+    /// Mounted disk images have their own counters, for bytes the real drive already counted.
+    static func countsDisk(_ interconnect: String?) -> Bool { interconnect != "Virtual Interface" }
+
     static func percent(_ f: Double) -> String { "\(Int((max(0, f) * 100).rounded()))%" }
 
     /// Parses `ps -Axo pid=,uid=,pcpu=,rss=,comm=`. The command is the rest of the line, so paths
@@ -150,6 +184,9 @@ final class MonitorSampler {
     private let host = mach_host_self()
     private var prevTicks: [UInt32] = []
     private var prevNet: [String: (UInt64, UInt64)] = [:]
+    private var prevDisk: [UInt64: (UInt64, UInt64)] = [:]
+    private var space = DiskSpace()
+    private var spaceTime: TimeInterval = 0
     private var prevTime: TimeInterval = 0
 
     /// `detail` adds the primary interface, its address and Wi-Fi signal. Only while the window is
@@ -173,6 +210,10 @@ final class MonitorSampler {
         if sysctlbyname("vm.swapusage", &sw, &len, nil, 0) == 0 { s.swapUsed = sw.xsu_used }
         s.gpu = gpu()
         s.net = network(dt: dt, detail: detail)
+        s.io = diskIO(dt: dt)
+        // Working out purgeable space asks another process and changes slowly.
+        if spaceTime == 0 || (detail && now - spaceTime > 20) { space = Self.diskSpace(); spaceTime = now }
+        s.disk = space
         s.thermal = ProcessInfo.processInfo.thermalState
         return s
     }
@@ -248,6 +289,49 @@ final class MonitorSampler {
             }
         }
         return s
+    }
+
+    private func diskIO(dt: Double) -> DiskIO {
+        var s = DiskIO()
+        let counters = Self.diskCounters()
+        for (id, c) in counters {
+            s.totalRead += c.0; s.totalWritten += c.1
+            if let p = prevDisk[id] {
+                s.read += MonitorMath.rate(prev: p.0, cur: c.0, seconds: dt)
+                s.write += MonitorMath.rate(prev: p.1, cur: c.1, seconds: dt)
+            }
+        }
+        prevDisk = counters
+        return s
+    }
+
+    /// Bytes read and written per physical drive since it was attached.
+    static func diskCounters() -> [UInt64: (UInt64, UInt64)] {
+        var it: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOBlockStorageDriver"), &it) == KERN_SUCCESS else { return [:] }
+        defer { IOObjectRelease(it) }
+        var out: [UInt64: (UInt64, UInt64)] = [:]
+        var e = IOIteratorNext(it)
+        while e != 0 {
+            defer { IOObjectRelease(e); e = IOIteratorNext(it) }
+            let up = IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)
+            let link = IORegistryEntrySearchCFProperty(e, kIOServicePlane, "Protocol Characteristics" as CFString, kCFAllocatorDefault, up) as? [String: Any]
+            var id: UInt64 = 0
+            guard MonitorMath.countsDisk(link?["Physical Interconnect"] as? String),
+                  IORegistryEntryGetRegistryEntryID(e, &id) == KERN_SUCCESS,
+                  let d = IORegistryEntryCreateCFProperty(e, "Statistics" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any],
+                  let r = d["Bytes (Read)"] as? NSNumber, let w = d["Bytes (Write)"] as? NSNumber else { continue }
+            out[id] = (r.uint64Value, w.uint64Value)
+        }
+        return out
+    }
+
+    static func diskSpace() -> DiskSpace {
+        let keys: Set<URLResourceKey> = [.volumeNameKey, .volumeTotalCapacityKey, .volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey]
+        guard let v = try? URL(fileURLWithPath: "/").resourceValues(forKeys: keys), let total = v.volumeTotalCapacity else { return DiskSpace() }
+        let free = UInt64(max(0, v.volumeAvailableCapacity ?? 0))
+        let available = UInt64(max(0, v.volumeAvailableCapacityForImportantUsage ?? 0))
+        return DiskSpace(name: v.volumeName ?? "Startup disk", total: UInt64(total), free: free, available: max(free, available))
     }
 
     /// 64-bit byte counters per interface (`getifaddrs` gives 32-bit ones that wrap at 4 GB).
@@ -401,6 +485,8 @@ final class MonitorModel: ObservableObject {
     @Published var memHistory: [Double] = []
     @Published var downHistory: [Double] = []
     @Published var upHistory: [Double] = []
+    @Published var readHistory: [Double] = []
+    @Published var writeHistory: [Double] = []
     @Published var processes: [ProcRow] = []
     @Published var sortByMemory = false { didSet { sortProcesses() } }
     @Published var backgrounded: Set<Int32> = []
@@ -478,6 +564,8 @@ final class MonitorModel: ObservableObject {
         push(&memHistory, s.memory.usedFraction)
         push(&downHistory, s.net.down)
         push(&upHistory, s.net.up)
+        push(&readHistory, s.io.read)
+        push(&writeHistory, s.io.write)
         if let procs { setProcesses(procs) }
     }
 
@@ -487,7 +575,7 @@ final class MonitorModel: ObservableObject {
             processes = Self.holdingOrder(processes, latest: byPid)
             return
         }
-        processes = Array(allProcs.sorted { sortByMemory ? $0.memory > $1.memory : $0.cpu > $1.cpu }.prefix(10))
+        processes = Array(allProcs.sorted { sortByMemory ? $0.memory > $1.memory : $0.cpu > $1.cpu }.prefix(14))
     }
 
     /// Same rows in the same order with fresh values; rows whose process ended drop out.
@@ -563,6 +651,8 @@ final class MonitorModel: ObservableObject {
         s.gpu = GPUStats(device: 0.38, renderer: 0.35, tiler: 0.12, memoryInUse: 2_400 << 20)
         s.net = NetStats(down: 4_250_000, up: 312_000, totalIn: 48 << 30, totalOut: 7 << 30, interface: "en0",
                          interfaceKind: "Wi-Fi", address: "192.168.8.24", wifi: "-54 dBm · 864 Mbps · ch 149")
+        s.disk = DiskSpace(name: "Macintosh HD", total: 994_662_584_320, free: 440_800_000_000, available: 512_400_000_000)
+        s.io = DiskIO(read: 38_400_000, write: 6_100_000, totalRead: 382_000_000_000, totalWritten: 676_000_000_000)
         s.thermal = .nominal
         sample = s
         let n = Self.historyLength
@@ -574,6 +664,8 @@ final class MonitorModel: ObservableObject {
         memHistory = (0..<n).map { (i: Int) -> Double in 0.55 + 0.01 * Double(i % 9) }
         downHistory = wave(5) { (x: Double) -> Double in 1_500_000 + 3_000_000 * max(0, sin(x)) }
         upHistory = wave(7) { (x: Double) -> Double in 200_000 + 150_000 * max(0, cos(x)) }
+        readHistory = wave(4) { (x: Double) -> Double in 60_000_000 * max(0, sin(x)) }
+        writeHistory = wave(8) { (x: Double) -> Double in 5_000_000 + 12_000_000 * max(0, cos(x)) }
         let me = getuid()
         processes = [
             ProcRow(pid: 99_901, uid: me, cpu: 84.2, memory: 3_100 << 20, path: "", name: "Zen"),
@@ -586,6 +678,10 @@ final class MonitorModel: ObservableObject {
             ProcRow(pid: 99_908, uid: 0, cpu: 0.7, memory: 15 << 20, path: "", name: "launchservicesd"),
             ProcRow(pid: 99_909, uid: me, cpu: 0.5, memory: 96 << 20, path: "", name: "Finder"),
             ProcRow(pid: 99_910, uid: 0, cpu: 0.3, memory: 7 << 20, path: "", name: "clocksyncd"),
+            ProcRow(pid: 99_911, uid: me, cpu: 0.2, memory: 64 << 20, path: "", name: "Notes"),
+            ProcRow(pid: 99_912, uid: 0, cpu: 0.2, memory: 12 << 20, path: "", name: "bluetoothd"),
+            ProcRow(pid: 99_913, uid: me, cpu: 0.1, memory: 41 << 20, path: "", name: "Calendar"),
+            ProcRow(pid: 99_914, uid: 0, cpu: 0.1, memory: 9 << 20, path: "", name: "powerd"),
         ]
         backgrounded = [99_903]
         fixtureHover = 99_904

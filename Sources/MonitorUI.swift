@@ -7,7 +7,7 @@ import SwiftUI
 
 final class MonitorPanel: NSObject, NSWindowDelegate {
     static let shared = MonitorPanel()
-    static let size = NSSize(width: 940, height: 520)
+    static let size = NSSize(width: 940, height: 650)
     private var panel: PickerPanel?
 
     var isVisible: Bool { panel?.isVisible == true }
@@ -81,6 +81,7 @@ struct MonitorView: View {
                 VStack(spacing: 12) {
                     HStack(alignment: .top, spacing: 12) { CPUCard(model: model); GPUCard(model: model) }
                     HStack(alignment: .top, spacing: 12) { MemoryCard(model: model); NetworkCard(model: model) }
+                    DiskCard(model: model).frame(height: 118)
                 }
                 ProcessesCard(model: model).frame(width: 300)
             }
@@ -369,6 +370,55 @@ struct NetworkCard: View {
             if let w = n.wifi { DetailRow(label: "Signal", value: w) }
             DetailRow(label: "Since startup", value: "↓ \(MonitorMath.bytesText(n.totalIn))  ↑ \(MonitorMath.bytesText(n.totalOut))")
         }
+    }
+}
+
+/// Space on the left, traffic on the right. Full width, so the four cards above keep their size.
+struct DiskCard: View {
+    @ObservedObject var model: MonitorModel
+    var body: some View {
+        let d = model.sample.disk, io = model.sample.io
+        let peak = max(1_000_000, (model.readHistory + model.writeHistory).max() ?? 0)
+        Card(title: "Disk", trailing: "\(d.name) · \(MonitorMath.diskText(d.total))") {
+            HStack(alignment: .top, spacing: 24) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .firstTextBaseline) {
+                        BigValue(value: MonitorMath.diskText(d.available), sub: "available")
+                        Spacer()
+                        if d.isLow { MonitorStamp(text: "ALMOST FULL", alarm: true) }
+                    }
+                    DiskBar(d: d)
+                    DetailRow(label: "Used \(MonitorMath.diskText(d.used))", value: "Purgeable \(MonitorMath.diskText(d.purgeable))")
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 14) {
+                        Text("Read \(MonitorMath.rateText(io.read))").foregroundStyle(Ink.ink)
+                        Text("Write \(MonitorMath.rateText(io.write))").foregroundStyle(Ink.redText)
+                        Spacer(minLength: 0)
+                    }
+                    .font(.system(size: 13, weight: .bold)).monospacedDigit().lineLimit(1)
+                    LineGraph(series: [model.readHistory, model.writeHistory], scale: peak)
+                }
+                .help("All drives. Since startup: read \(MonitorMath.diskText(io.totalRead)), written \(MonitorMath.diskText(io.totalWritten)).")
+            }
+        }
+    }
+}
+
+/// Used in ink, purgeable in grey, free as paper.
+struct DiskBar: View {
+    let d: DiskSpace
+    var body: some View {
+        Canvas { ctx, sz in
+            let t = Double(max(1, d.total))
+            let used = sz.width * CGFloat(Double(d.used) / t), purgeable = sz.width * CGFloat(Double(d.purgeable) / t)
+            ctx.fill(Path(CGRect(x: 0, y: 0, width: used, height: sz.height)), with: .color(d.isLow ? Ink.red : Ink.ink))
+            ctx.fill(Path(CGRect(x: used, y: 0, width: purgeable, height: sz.height)), with: .color(Ink.rule))
+            ctx.stroke(Path(CGRect(origin: .zero, size: sz).insetBy(dx: 0.5, dy: 0.5)), with: .color(Ink.ink), lineWidth: 1)
+        }
+        .frame(height: 14)
+        .padding(.vertical, 6)
+        .help("Used, purgeable (grey: macOS clears it when needed), free.")
     }
 }
 
