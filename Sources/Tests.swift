@@ -82,7 +82,7 @@ enum TestRunner {
         let fake = root.appendingPathComponent("Fake/Super App.app")
         try? fm.createDirectory(at: fake, withIntermediateDirectories: true)
         let admin = Process(); admin.executableURL = URL(fileURLWithPath: "/bin/sh")
-        admin.arguments = ["-c", Updates.adminScript, fake.path, dest.path, "H5CZC3MTXP"]
+        admin.arguments = ["-c", Updates.adminScript, fake.path, dest.path, "H5CZC3MTXP", "com.mhrsntrk.superapp", "1.0"]
         admin.standardError = FileHandle.nullDevice
         try? admin.run(); admin.waitUntilExit()
         check("administrator swap refuses an app from another signer", admin.terminationStatus == 2
@@ -93,7 +93,7 @@ enum TestRunner {
             let dir = root.appendingPathComponent("share-\(group)-\(mode)"), app = dir.appendingPathComponent("A.app")
             try? fm.createDirectory(at: app, withIntermediateDirectories: true)
             let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh")
-            p.arguments = ["-c", "dest=\"$0\"; chmod 755 \"$dest\"; chgrp \(group) \"$1\"; chmod \(mode) \"$1\"\n" + Updates.shareWithAdmins, app.path, dir.path]
+            p.arguments = ["-c", "chmod 755 \"$0\"; chgrp \(group) \"$1\"; chmod \(mode) \"$1\"\n" + Updates.shareWithAdmins + "\nshare \"$1\" \"$0\"", app.path, dir.path]
             try? p.run(); p.waitUntilExit()
             let m = (try? fm.attributesOfItem(atPath: app.path))?[.posixPermissions] as? Int ?? 0
             return m & 0o020 != 0
