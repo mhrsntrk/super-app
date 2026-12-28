@@ -88,7 +88,7 @@ through your own iCloud Drive: the settings file and items you drop on the shelf
    Rectangle Pro, CleanShot X and Paste if they are running and offers to quit them), and Live or
    Dry Run. Reopen it any time from the menu: **Setup Guide…**
 3. A pixel S badge stays in the menu bar, outlined while in dry run. In dry run, gestures,
-   trackpad sliders, shortcuts and Desk Handoff's automatic moves are recognised and written to
+   trackpad sliders, shortcuts, hiding the Protection Override pill and Desk Handoff's automatic moves are recognised and written to
    `~/Library/Logs/SuperApp.log` instead of acting.
 4. Keep macOS's own 3-finger gestures off in System Settings › Trackpad, or both fire.
 
@@ -153,12 +153,22 @@ SwiftUI `Color`, converted to sRGB first.
 
 **System Monitor.** ⇧⌘X opens a window with CPU (per efficiency and performance core, load),
 GPU, memory (as Activity Monitor counts it, with pressure and swap), network (rates, Wi-Fi signal,
-totals) and thermal state, each with a graph of the last three minutes. The busiest processes, by
+totals), disk (space available, used and purgeable as Finder counts them, read and write rates) and
+thermal state, with graphs of the last three minutes. The busiest processes, by
 CPU or memory, can be quit, force quit, or moved to the background (efficiency cores, low priority).
 The footer turns Low Power Mode off or on and flushes the DNS cache (both ask for your password
 through macOS's own prompt), and sets Keep Awake. It reads Mach, sysctl and IOKit counters every two
 seconds while on, and lists processes only while the window is open. Click elsewhere to close it,
 or pin it to keep it open.
+
+**Hide the Protection Override pill.** macOS 27.3 shows a pill under the menu bar counting the apps with
+System & App Protection Override (called Accessibility before), Super App included. This hides it for
+all of them, and for apps you add later. It is there to tell you which apps can control your Mac, so
+check that list in System Settings now and then; hiding the pill changes nobody's access. macOS may show
+a small icon in the menu bar instead, which this does not remove. It needs your permission for one
+settings file, asked for in **Settings › Utilities**. Turning it off brings the pill back for the apps
+Super App hid, so do that before you delete the app. Off by default. How the setting works was worked out by
+[Disbar](https://github.com/stuible/disbar) and [NoLive](https://github.com/syscl/NoLive).
 
 **Desk Handoff.** For two Macs on one desk monitor behind a USB-C switch. When the monitor's USB
 arrives on a Mac, your Bluetooth trackpad, Logitech Easy-Switch mouse and headphones follow it:
@@ -284,7 +294,7 @@ Young, and honest about it.
 
 - **Tested in code:** transforms and decoders, clipboard capture rules, image shrinking, settings
   sync merging between two simulated Macs, window maths, the gesture recogniser against synthetic
-  touch frames, every shelf action, mic bookkeeping and layout matching. 157 checks, run in CI.
+  touch frames, every shelf action, mic bookkeeping and layout matching. 177 checks, run in CI.
 - **Built but not yet in daily use:** gestures with real fingers, trackpad sliders, the Magic Mouse, edge snapping,
   layout restores when docking, the selection bar in every app, and the shelf syncing to a second
   Mac. Expect rough edges there, and please open an issue when you find one.

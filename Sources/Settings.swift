@@ -18,6 +18,7 @@ enum Module: String, CaseIterable {
     case desk = "Desk Handoff"
     case monitor = "System Monitor"
     case sliders = "Trackpad Sliders"
+    case pill = "Hide Protection Override Pill"
 
     /// Window and screenshot modules start off: Rectangle Pro and CleanShot X
     /// own those hotkeys until they are quit.
@@ -30,12 +31,12 @@ enum Module: String, CaseIterable {
         case .windowKeys, .snapping: return "Replaces Rectangle Pro. Quit it before turning on."
         case .screenshots: return "Replaces CleanShot X. Quit it before turning on."
         case .clipboard: return "Replaces Paste. Quit it before turning on."
-        case .mic, .scan, .cheatSheet, .selectionBar, .sliders: return nil
+        case .mic, .scan, .cheatSheet, .selectionBar, .sliders, .pill: return nil
         case .shrinkImages: return "Replaces Clop and Squash for copied images."
         case .shelf: return "Replaces Yoink, Dropover, Archiver and PDF Squeezer."
         case .layouts: return "Moves windows when displays change. Rectangle Pro does not do this."
         case .desk: return "Moves your Bluetooth trackpad, mouse and headphones to the Mac the desk monitor is on."
-        case .monitor: return "Replaces iStat Menus for a look at CPU, GPU, memory and network."
+        case .monitor: return "Replaces iStat Menus for a look at CPU, GPU, memory, network and disk."
         }
     }
 

@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         SettingsSync.shared.start()
         Updates.shared.onChange = { [weak self] in self?.updateIcon() }
         Updates.shared.schedule()
+        OverridePill.shared.onChange = { SettingsModel.shared.tick += 1 }
         if !CrashReports.unseen().isEmpty { log("crash report found from an earlier run") }
         CheatSheet.shared.start()
         SelectionBar.shared.start()
@@ -119,6 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     print("cpu \(MonitorMath.percent(s.total)) cores \(s.cores.map { MonitorMath.percent($0) }) kinds \(Machine.coreKinds.joined())")
                     print("mem used \(MonitorMath.bytesText(s.memory.used)) app \(MonitorMath.bytesText(s.memory.app)) wired \(MonitorMath.bytesText(s.memory.wired)) compressed \(MonitorMath.bytesText(s.memory.compressed)) cached \(MonitorMath.bytesText(s.memory.cached)) pressure \(s.pressure) swap \(s.swapUsed)")
                     print("gpu \(String(describing: s.gpu)) cores \(String(describing: Machine.gpuCores))")
+                    print("disk \(s.disk.name) total \(MonitorMath.diskText(s.disk.total)) used \(MonitorMath.diskText(s.disk.used)) available \(MonitorMath.diskText(s.disk.available)) purgeable \(MonitorMath.diskText(s.disk.purgeable)) read \(MonitorMath.rateText(s.io.read)) write \(MonitorMath.rateText(s.io.write))")
                     print("net down \(MonitorMath.rateText(s.net.down)) up \(MonitorMath.rateText(s.net.up)) \(s.net.interfaceKind) \(s.net.interface) \(s.net.address) \(s.net.wifi ?? "-")")
                 }
                 let t0 = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
@@ -262,6 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Clipboard.shared.sync()
         Layouts.shared.sync()
         TrackpadSliders.shared.prepare()
+        OverridePill.shared.sync()
         ScrollGuard.start()   // idempotent; picks up Accessibility granted after launch
         ShelfStore.shared.relocateIfNeeded()
         // Desk Handoff touches Bluetooth only when on, so users who never turn it on get no prompt.

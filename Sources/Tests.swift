@@ -37,6 +37,7 @@ enum TestRunner {
         gestureRecognizer()
         trackpadSliders()
         await shelfActions()
+        pillTests()
         extraTests()
         monitorTests()
         print("\n\(passes) passed, \(failures) failed")
@@ -531,6 +532,16 @@ enum TestRunner {
         check("percent clamps below zero", MonitorMath.percent(-0.2) == "0%" && MonitorMath.percent(0.376) == "38%")
         check("uptime text", MonitorMath.uptimeText(2 * 86400 + 18 * 3600 + 120) == "2d 18h" && MonitorMath.uptimeText(3700) == "1h 1m")
 
+        let disk = DiskSpace(name: "D", total: 1000, free: 400, available: 450)
+        check("disk used leaves out purgeable", disk.used == 550 && disk.purgeable == 50)
+        check("disk never underflows", DiskSpace(name: "", total: 10, free: 20, available: 15).used == 0 && DiskSpace(name: "", total: 10, free: 20, available: 15).purgeable == 0)
+        let gb: UInt64 = 1_000_000_000
+        check("disk is low only when short in both share and size", DiskSpace(name: "", total: 1000 * gb, free: 5 * gb, available: 15 * gb).isLow
+              && !DiskSpace(name: "", total: 4000 * gb, free: 100 * gb, available: 100 * gb).isLow && !DiskSpace().isLow)
+        check("disk text", MonitorMath.diskText(446_488_173_859) == "446 GB" && MonitorMath.diskText(994_662_584_320) == "995 GB"
+              && MonitorMath.diskText(12_340_000_000) == "12.3 GB" && MonitorMath.diskText(2_000_000_000_000) == "2.00 TB" && MonitorMath.diskText(0) == "0 MB")
+        check("disk images do not count twice", !MonitorMath.countsDisk("Virtual Interface") && MonitorMath.countsDisk("Apple Fabric") && MonitorMath.countsDisk(nil))
+
         let ps = """
           678    88  14.8 278240 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
          2441   501  34.1 6408432 /Applications/Zen.app/Contents/MacOS/plugin-container.app/Contents/MacOS/plugin-container
@@ -559,8 +570,30 @@ enum TestRunner {
         check("live: usage within 0...1", s.cores.allSatisfy { (0...1).contains($0) } && (0...1).contains(s.total))
         check("live: memory total is physical memory, used below it",
               s.memory.total == ProcessInfo.processInfo.physicalMemory && s.memory.used > 0 && s.memory.used <= s.memory.total)
+        check("live: disk space read", s.disk.total > 0 && s.disk.available > 0 && s.disk.available <= s.disk.total)
         check("live: interface counters read", !MonitorSampler.interfaceCounters().isEmpty)
         check("live: ps sees processes of other users", MonitorSampler.processes().contains { $0.uid != getuid() })
+    }
+
+    static func pillTests() {
+        section("Protection Override pill")
+        check("off until turned on", !Module.pill.defaultOn)
+        check("identity keys become list entries", PillList.clientID("bundle:com.a.b") == "com.a.b"
+              && PillList.clientID("path:/usr/local/bin/x") == "/usr/local/bin/x" && PillList.clientID("com.a.b") == "com.a.b")
+        let entries: [[String: Any]] = [["client": ["identityKey": "bundle:com.a"]], ["client": ["displayName": "no key"]], ["client": ["identityKey": "path:/bin/b"]]]
+        let state = try? PropertyListSerialization.data(fromPropertyList: ["clients": entries], format: .binary, options: 0)
+        check("apps read from macOS's state", PillList.clients(inState: state) == ["com.a", "/bin/b"])
+        check("missing or broken state is no apps", PillList.clients(inState: nil).isEmpty && PillList.clients(inState: Data([1, 2])).isEmpty)
+        check("a failed or odd read is never an empty list", PillList.hidden(in: nil) == nil && PillList.hidden(in: [OverridePill.listKey: "x"]) == nil)
+        check("no list yet is an empty list", PillList.hidden(in: [:]) == [])
+        check("adding keeps order and existing entries", PillList.adding(["b", "c", "c"], to: ["a", "b"]) == ["a", "b", "c"])
+        check("removing leaves other entries", PillList.removing(["b"], from: ["a", "b", "c"]) == ["a", "c"])
+        // Round trip through `defaults` on a throwaway domain, never macOS's own.
+        let domain = "com.mhrsntrk.superapp.pilltest.\(getpid())"
+        defer { try? FileManager.default.removeItem(at: OverridePill.file.deletingLastPathComponent().appendingPathComponent("\(domain).plist")) }
+        let list = ["com.a", "/Library/Application Support/Some App/agent", "/opt/(x) {y} & <z>"]
+        check("list survives saving, spaces and brackets included", OverridePill.save(list, domain: domain) == list, "\(OverridePill.save(list, domain: domain) ?? [])")
+        check("emptying the list works", OverridePill.save([], domain: domain) == [])
     }
 
     static func extraTests() {
