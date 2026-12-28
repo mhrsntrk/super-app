@@ -208,12 +208,13 @@ final class Updates {
     /// Waits for the app ($0 = pid) to exit, swaps $2 for $1, rolls back if the copy fails, reopens when $3 = 1.
     static let installScript = """
     pid="$0"; new="$1"; dest="$2"; relaunch="$3"
+    \(shareWithAdmins)
     while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
     old="$dest.updating"
     rm -rf "$old"
     if [ -d "$new" ] && mv "$dest" "$old" && /usr/bin/ditto "$new" "$dest"; then
       rm -rf "$old"; rm -rf "$(dirname "$new")"
-      \(shareWithAdmins)
+      share "$(dirname "$dest")" "$dest"
     else
       [ -d "$old" ] && { rm -rf "$dest"; mv "$old" "$dest"; }
     fi
@@ -221,31 +222,34 @@ final class Updates {
     exit 0
     """
 
-    /// The same swap as root, for an app another account installed. $0 = staged app, $1 = installed app, $2 = team.
-    /// This user's processes can write to the staging folder, so the copy is made in a folder only root can
-    /// enter, stripped of ACLs and loose modes, and its signature checked there, before it replaces anything.
+    /// The same swap as root, for an app another account installed.
+    /// $0 = staged app, $1 = installed app, $2 = team, $3 = bundle id, $4 = version.
+    /// Other processes can write to the staging folder and to /Applications, so root copies, checks and sets
+    /// permissions in its own home folder and touches /Applications only to move finished bundles.
     static let adminScript = """
-    new="$0"; dest="$1"; team="$2"; old="$dest.updating"
-    umask 077
-    work="$(/usr/bin/mktemp -d "$(dirname "$dest")/.superapp-update.XXXXXX")" || exit 1
-    trap 'rm -rf "$work"' EXIT
-    tmp="$work/app"
-    /usr/bin/ditto --noacl "$new" "$tmp" || exit 1
-    if [ "$(id -u)" = 0 ]; then /usr/sbin/chown -R root:admin "$tmp" || exit 1; fi
-    /bin/chmod -R -N "$tmp" && /bin/chmod -R u=rwX,go=rX "$tmp" && /bin/chmod -R u-s,g-s,o-t "$tmp" || exit 1
-    /usr/bin/codesign --verify --deep --strict -R "=anchor apple generic and certificate leaf[subject.OU] = \\"$team\\"" "$tmp" || exit 2
-    rm -rf "$old"
-    mv "$dest" "$old" || exit 3
-    mv "$tmp" "$dest" || { mv "$old" "$dest"; exit 4; }
+    new="$0"; dest="$1"; team="$2"; id="$3"; version="$4"
     \(shareWithAdmins)
-    rm -rf "$old"
+    umask 077
+    if [ "$(/usr/bin/id -u)" = 0 ]; then base=/private/var/root; else base="${TMPDIR:-/tmp}"; fi
+    work="$(/usr/bin/mktemp -d "$base/superapp-update.XXXXXX")" || exit 1
+    trap '/bin/rm -rf "$work"' EXIT
+    tmp="$work/Super App.app"
+    /usr/bin/ditto --noacl "$new" "$tmp" || exit 1
+    if [ "$(/usr/bin/id -u)" = 0 ]; then /usr/sbin/chown -R root:admin "$tmp" || exit 1; fi
+    /bin/chmod -R -N "$tmp" && /bin/chmod -R u=rwX,go=rX "$tmp" && /bin/chmod -R u-s,g-s,o-t "$tmp" || exit 1
+    /usr/bin/codesign --verify --deep --strict -R "=identifier \\"$id\\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \\"$team\\"" "$tmp" || exit 2
+    /usr/sbin/spctl --assess --type execute "$tmp" || exit 2
+    [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$tmp/Contents/Info.plist")" = "$version" ] || exit 2
+    share "$(/usr/bin/dirname "$dest")" "$tmp"
+    /bin/mv "$dest" "$work/old" || exit 3
+    /bin/mv -h "$tmp" "$dest" || { /bin/mv -h "$work/old" "$dest"; exit 4; }
     exit 0
     """
 
-    /// Lets every admin account install the next update, not just this one. Only in a folder where admins
-    /// can already replace the app (/Applications), so it gives nobody new power over it.
+    /// share FOLDER APP: lets every admin account install the next update, not just this one. Only when FOLDER
+    /// is one where admins can already replace the app (/Applications), so it gives nobody new power over it.
     static let shareWithAdmins = """
-    case "$(/usr/bin/stat -f '%Sg %Sp' "$(dirname "$dest")")" in "admin d"????w*) chgrp -R admin "$dest" 2>/dev/null && chmod -R g+w "$dest";; esac
+    share() { case "$(/usr/bin/stat -f '%Sg %Sp' "$1")" in "admin d"????w*) /usr/bin/chgrp -R admin "$2" 2>/dev/null && /bin/chmod -R g+w "$2";; esac; }
     """
 
     var isReady: Bool { if case .ready = state { return staged != nil } else { return false } }
@@ -276,7 +280,7 @@ final class Updates {
     /// Swaps the app through macOS's own password prompt while this copy still runs, then relaunches.
     /// Cancelled or failed: nothing changed, and the update stays ready in the menu.
     private func installAsAdmin(_ app: URL, over dest: URL) {
-        guard let team = Self.teamID(of: Bundle.main.bundleURL) else { return }
+        guard let team = Self.teamID(of: Bundle.main.bundleURL), let id = Bundle.main.bundleIdentifier, case .ready(let version) = state else { return }
         installing = true
         bringAppToFront()
         let p = Process()
@@ -285,7 +289,7 @@ final class Updates {
                        "-e", "set c to \"/bin/sh -c\"",
                        "-e", "repeat with a in argv", "-e", "set c to c & \" \" & quoted form of (a as text)", "-e", "end repeat",
                        "-e", "do shell script c with prompt \"Super App was installed by another account on this Mac. Enter an administrator password to update it.\" with administrator privileges",
-                       "-e", "end run", Self.adminScript, app.path, dest.path, team]
+                       "-e", "end run", Self.adminScript, app.path, dest.path, team, id, version]
         p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
         p.terminationHandler = { [weak self] p in
             DispatchQueue.main.async {
