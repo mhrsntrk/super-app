@@ -164,9 +164,10 @@ or pin it to keep it open.
 **Hide the Protection Override pill.** macOS 27.3 shows a pill under the menu bar counting the apps with
 System & App Protection Override (called Accessibility before), Super App included. This hides it for
 all of them, and for apps you add later. It is there to tell you which apps can control your Mac, so
-check that list in System Settings now and then; hiding the pill changes nobody's access. macOS may show
-a small icon in the menu bar instead, which this does not remove. It needs your permission for one
-settings file, asked for in **Settings › Utilities**. Turning it off brings the pill back for the apps
+check that list in System Settings now and then; hiding the pill changes nobody's access. macOS then
+shows a plain icon that cannot be dragged out; a second switch removes that too, each time macOS brings it
+back after login, wake or unlock. The pill needs your permission for one
+settings file and the icon for one folder, asked for in **Settings › Utilities**. Turning it off brings the pill back for the apps
 Super App hid, so do that before you delete the app. Off by default, and turned on per Mac: this switch does
 not sync. How the setting works was worked out by
 [Disbar](https://github.com/stuible/disbar) and [NoLive](https://github.com/syscl/NoLive).
@@ -295,7 +296,7 @@ Young, and honest about it.
 
 - **Tested in code:** transforms and decoders, clipboard capture rules, image shrinking, settings
   sync merging between two simulated Macs, window maths, the gesture recogniser against synthetic
-  touch frames, every shelf action, mic bookkeeping and layout matching. 182 checks, run in CI.
+  touch frames, every shelf action, mic bookkeeping and layout matching. 188 checks, run in CI.
 - **Built but not yet in daily use:** gestures with real fingers, trackpad sliders, the Magic Mouse, edge snapping,
   layout restores when docking, the selection bar in every app, and the shelf syncing to a second
   Mac. Expect rough edges there, and please open an issue when you find one.

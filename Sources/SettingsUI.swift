@@ -727,6 +727,38 @@ struct PillSettings: View {
                 if OverridePill.shared.status == .needsAccess { Button("Allow Access…") { OverridePill.shared.requestAccess() } }
             }
             .padding(.top, 10)
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Remove the leftover icon too").font(.system(size: 13, weight: .semibold)).foregroundStyle(Ink.ink)
+                    Note(text: "macOS then shows a plain icon that cannot be dragged away. It returns after login, wake or unlock, so you may see it for a few seconds before it goes. With both on, only System Settings shows which apps can control this Mac.")
+                }
+                Spacer(minLength: 12)
+                InkToggle(title: "Remove the leftover icon too", isOn: Binding(get: { _ = model.tick; return OverrideIcon.wanted },
+                                                                               set: { OverrideIcon.wanted = $0; appDelegate?.applyModules(); model.tick += 1 }))
+            }
+            .padding(.top, 14)
+            if OverrideIcon.wanted {
+                HStack(alignment: .center, spacing: 12) {
+                    Note(text: iconLine)
+                    Spacer(minLength: 12)
+                    if OverrideIcon.shared.status == .needsAccess {
+                        Button("Allow Access…") { if FileGrant.controlCenter.request() { OverrideIcon.shared.sync() } }
+                    }
+                }
+                .padding(.top, 8)
+            }
+        }
+    }
+
+    private var iconLine: String {
+        if isDryRun { return "Dry Run is on, so the icon stays." }
+        if !AXIsProcessTrusted() { return "Needs Accessibility, to see whether the icon is there." }
+        switch OverrideIcon.shared.status {
+        case .off: return "Paused."
+        case .watching: return "Watching for the icon."
+        case .removed: return "Removed. It is taken out again whenever macOS brings it back."
+        case .needsAccess: return "macOS protects Control Center's settings. Allow Super App to edit that one folder."
+        case .stuck: return "macOS kept the icon. Super App tries again later."
         }
     }
 
@@ -737,7 +769,7 @@ struct PillSettings: View {
         case .working: return "Checking…"
         case .needsAccess: return "macOS protects the settings file this changes. Allow Super App to edit that one file."
         case .unreadable: return "The macOS settings file could not be read, so nothing was changed."
-        case .saved(let n): return "Hidden for \(n) \(n == 1 ? "app" : "apps"). macOS may show a small icon in the menu bar instead."
+        case .saved(let n): return "Hidden for \(n) \(n == 1 ? "app" : "apps"). macOS shows a plain icon instead."
         }
     }
 }

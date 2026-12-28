@@ -265,6 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Layouts.shared.sync()
         TrackpadSliders.shared.prepare()
         OverridePill.shared.sync()
+        OverrideIcon.shared.sync()
         ScrollGuard.start()   // idempotent; picks up Accessibility granted after launch
         ShelfStore.shared.relocateIfNeeded()
         // Desk Handoff touches Bluetooth only when on, so users who never turn it on get no prompt.

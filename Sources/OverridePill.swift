@@ -65,10 +65,9 @@ final class OverridePill {
     private var timer: Timer?
     private var wake: NSObjectProtocol?
     private var covered: Set<String> = []   // main thread only: apps the last pass dealt with
-    private var usedBookmark = false
 
     /// Apps this Mac's Super App added to the list, so turning the feature off removes only those.
-    private static let oursKey = "Pill.added", bookmarkKey = "Pill.bookmark"
+    private static let oursKey = "Pill.added"
     private var ours: [String] {
         get { defaults.stringArray(forKey: Self.oursKey) ?? [] }
         set { defaults.set(newValue, forKey: Self.oursKey) }
@@ -78,7 +77,7 @@ final class OverridePill {
     func sync() {
         guard Self.supported else { return }
         if active(.pill) {
-            useBookmark()
+            FileGrant.universalAccess.reapply()
             if timer == nil {
                 timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in self?.checkForNewApps() }
                 timer?.tolerance = 5
@@ -91,7 +90,7 @@ final class OverridePill {
             wake = nil
             covered = []
             status = .off
-            if !ours.isEmpty { useBookmark(); restore() }
+            if !ours.isEmpty { FileGrant.universalAccess.reapply(); restore() }
         }
     }
 
@@ -176,7 +175,7 @@ final class OverridePill {
         return savedList(domain: domain)
     }
 
-    private static func runDefaults(_ arguments: [String]) -> Data? {
+    static func runDefaults(_ arguments: [String]) -> Data? {
         let p = Process(), out = Pipe()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
         p.arguments = arguments
@@ -188,44 +187,5 @@ final class OverridePill {
         return p.terminationStatus == 0 ? data : nil
     }
 
-    // MARK: Access to the settings file
-
-    /// macOS protects the file. Choosing it in an open panel gives Super App access to just that file.
-    func requestAccess() {
-        let only = OnlyThisFile(Self.file)
-        let panel = NSOpenPanel()
-        panel.delegate = only
-        panel.directoryURL = Self.file
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.showsHiddenFiles = true
-        panel.prompt = "Allow"
-        panel.message = "Select \(Self.file.lastPathComponent), then click Allow. Super App changes only the list of hidden pills in it."
-        let answer = withExtendedLifetime(only) { panel.runModal() }
-        guard answer == .OK, let url = panel.url, url.standardizedFileURL.path == Self.file.path else { return }
-        _ = url.startAccessingSecurityScopedResource()
-        usedBookmark = true
-        if let mark = try? url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil) {
-            defaults.set(mark, forKey: Self.bookmarkKey)
-        }
-        sync()
-    }
-
-    /// macOS remembers the choice itself; the bookmark is a second way back to it after a relaunch.
-    private func useBookmark() {
-        guard !usedBookmark, let mark = defaults.data(forKey: Self.bookmarkKey) else { return }
-        usedBookmark = true
-        var stale = false
-        _ = (try? URL(resolvingBookmarkData: mark, options: .withSecurityScope, bookmarkDataIsStale: &stale))?.startAccessingSecurityScopedResource()
-    }
-}
-
-/// Greys out everything but one file in an open panel.
-private final class OnlyThisFile: NSObject, NSOpenSavePanelDelegate {
-    let path: String
-    init(_ url: URL) { path = url.standardizedFileURL.path }
-    func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
-        let p = url.standardizedFileURL.path
-        return p == path || path.hasPrefix(p + "/")
-    }
+    func requestAccess() { if FileGrant.universalAccess.request() { sync() } }
 }

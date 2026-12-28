@@ -38,6 +38,7 @@ enum TestRunner {
         trackpadSliders()
         await shelfActions()
         pillTests()
+        pillIconTests()
         extraTests()
         monitorTests()
         print("\n\(passes) passed, \(failures) failed")
@@ -620,6 +621,22 @@ enum TestRunner {
         let list = ["com.a", "/Library/Application Support/Some App/agent", "/opt/(x) {y} & <z>"]
         check("list survives saving, spaces and brackets included", OverridePill.save(list, domain: domain) == list, "\(OverridePill.save(list, domain: domain) ?? [])")
         check("emptying the list works", OverridePill.save([], domain: domain) == [])
+    }
+
+    static func pillIconTests() {
+        section("Protection Override icon")
+        func key(_ id: String) -> [String: Any] { ["bundle": ["_0": id]] }
+        let list: [Any] = [key("com.a"), ["isAllowed": true, "extra": 7] as [String: Any], key("com.b"), ["isAllowed": false] as [String: Any]]
+        func same(_ a: [Any]?, _ b: [Any]) -> Bool { a.map { ($0 as NSArray).isEqual(b as NSArray) } ?? false }
+        let off = MenuBarList.setting(false, for: "com.a", in: list)
+        check("flag changes for one app only", off.flatMap { MenuBarList.isAllowed("com.a", in: $0) } == false
+              && (off?[1] as? [String: Any])?["extra"] as? Int == 7 && off.flatMap { MenuBarList.isAllowed("com.b", in: $0) } == false)
+        check("and back gives the same list", same(off.flatMap { MenuBarList.setting(true, for: "com.a", in: $0) }, list))
+        let added = MenuBarList.setting(true, for: "com.c", in: list)
+        check("a missing app is added and can be taken out again", added?.count == 6 && same(added.map { MenuBarList.removing("com.c", from: $0) }, list))
+        check("an unfamiliar entry is left alone", MenuBarList.setting(true, for: "com.a", in: [key("com.a"), "odd"]) == nil)
+        check("an unreadable list is never an empty one", MenuBarList.entries(nil) == nil && MenuBarList.entries(Data([1])) == nil)
+        check("icon switch is off and stays per Mac", !SettingsSync.shared.isSynced("Pill.icon"))
     }
 
     static func extraTests() {
